@@ -45,6 +45,18 @@ A1とA2は互いに排他的。どちらにも入らない行は使わない。
   行があり、validで各群が10半荘以上かつ30エピソード以上。満たさなければ選択せずに止める。
   lossが非有限の場合も止める。格子の縮小・splitの変更・救済モデルの導入はしない
 
+## A2 baseline（selectと同時に凍結）
+
+formalでA2の比較相手にする牌種別出現率を、selectと同じ実行で求めて同じselectionへ保存する
+（formalでは再fitしない）。
+
+- fit: **trainのA2行だけ**。``fit_a2_prevalence``はtrainの行だけを受ける契約で、``select``は
+  ``rows["train"]``だけを渡す（``V2Row``はsplitを持たないので、split境界は呼出し側で担保する）
+- 重み: A2の行の中で各エピソードの重み1を等分し直す（A1とまたがるエピソードもA2内で合計1）
+- 牌種tごとに ``p_t = (Σ w_i·y_{i,t} + 0.5) / (Σ w_i + 1)``（Jeffreys 0.5）。34牌種の
+  canonical順（``lisjong.belief.canonical_axes``の牌種index順）。各値は有限かつ0 < p < 1
+- 単体のhashは出さない。selection file全体のSHA-256で束縛する
+
 formal test（各群のpaired bootstrapによる判定）はこのmoduleの範囲外で、別承認の後に扱う。
 """
 
@@ -86,7 +98,7 @@ from lisjong.learning.riichi_wait_v2_estimator import (
 from lisjong.policy_contract.action import DiscardAction
 from lisjong.policy_contract.riichi import RiichiState
 
-SELECTION_SCHEMA = "lisjong-riichi-wait-v2-selection-v1"
+SELECTION_SCHEMA = "lisjong-riichi-wait-v2-selection-v2"
 GROUPS = ("A1", "A2")
 A2_SUBGROUPS = ("a_others2plus", "b_observer_others1", "c_observer_others2plus")
 VALID_MIN_HANCHAN = 10
@@ -97,6 +109,15 @@ ROW_PREDICATES = {
         "selected_action is DiscardAction and target_seat in riichi_targets and "
         "(len(riichi_targets) >= 2 or observer in riichi); no candidate-count condition"
     ),
+}
+A2_BASELINE_JEFFREYS = 0.5
+A2_BASELINE_SPEC = {
+    "kind": "tile-prevalence",
+    "fit_rows": "train A2 rows only",
+    "weighting": "each A2 episode's unit weight split over its A2 rows",
+    "jeffreys": A2_BASELINE_JEFFREYS,
+    "formula": "(sum w*y + jeffreys) / (sum w + 2*jeffreys)",
+    "tile_order": "canonical 34 tile types (lisjong.belief.canonical_axes index order)",
 }
 OBJECTIVE = "equal-weight mean of the A1 and A2 valid episode-macro log losses"
 _HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -226,6 +247,32 @@ def fit(tile_rows, l2: float) -> LogisticWaitModelV2:
     return LogisticWaitModelV2(
         weights=tuple((name, weight) for name, weight in zip(ordered, solved))
     )
+
+
+def fit_a2_prevalence(train_rows: Sequence[V2Row]) -> tuple[float, ...]:
+    """trainのA2行だけから牌種別出現率（episode重み・Jeffreys 0.5）を求める。
+
+    呼出し側はtrain splitの行だけを渡す（``V2Row``はsplitを持たない）。A1の行は除く。
+    """
+    rows = [row for row in train_rows if row.group == "A2"]
+    if not rows:
+        raise RiichiWaitV2Stop("train has no A2 row for the A2 baseline")
+    total = 0.0
+    positive = [0.0] * 34
+    for row, weight in zip(rows, episode_weights(rows)):
+        if len(row.labels) != 34:
+            raise _E("a row without 34 wait labels")
+        total += weight
+        for index, label in enumerate(row.labels):
+            if label:
+                positive[index] += weight
+    jeffreys = A2_BASELINE_JEFFREYS
+    probabilities = tuple(
+        (value + jeffreys) / (total + 2 * jeffreys) for value in positive
+    )
+    if not all(isfinite(p) and 0.0 < p < 1.0 for p in probabilities):
+        raise RiichiWaitV2Stop("a non-finite or degenerate A2 baseline probability")
+    return probabilities
 
 
 # --- 指標 ------------------------------------------------------------------
@@ -416,6 +463,7 @@ def select(
     population = check_population(sources, PRESET_257.expected())
     rows = _split_rows(sources)
     check_support(rows["train"], rows["valid"])
+    a2_baseline = fit_a2_prevalence(rows["train"])
     tile_rows = list(training_rows(rows["train"]))
     chosen_l2, model, grid = choose_l2(tile_rows, rows["valid"])
     document = {
@@ -436,6 +484,7 @@ def select(
         "l2_grid": grid,
         "chosen_l2": chosen_l2,
         "model": {"feature_set": model.feature_set, "weights": dict(model.weights)},
+        "a2_baseline": {**A2_BASELINE_SPEC, "probabilities": list(a2_baseline)},
         "registered_units": registered,
         "selection_245_sha256": SELECTION_245_SHA256,
         "population": population,

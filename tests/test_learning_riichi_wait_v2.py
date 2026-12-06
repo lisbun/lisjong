@@ -534,6 +534,59 @@ class SelectionRuleTest(unittest.TestCase):
         self.assertAlmostEqual(model.predict_table(rows[0].table)[0], rate, places=3)
 
 
+def labelled_row(seed, instance, target, group, positives=()):
+    labels = tuple(index in positives for index in range(34))
+    return replace(synthetic(seed, instance, target, group), labels=labels)
+
+
+class A2BaselineTest(unittest.TestCase):
+    def test_hand_computed_prevalence_with_a2_episode_weights(self):
+        rows = [
+            labelled_row(1, 0, 1, "A2", positives={0}),  # 重み0.5
+            labelled_row(1, 0, 1, "A2"),  # 重み0.5
+            labelled_row(2, 0, 1, "A2", positives={0, 1}),  # 重み1
+        ]
+        p = evaluation.fit_a2_prevalence(rows)
+        self.assertEqual(len(p), 34)
+        self.assertAlmostEqual(p[0], (1.5 + 0.5) / (2 + 1))
+        self.assertAlmostEqual(p[1], (1.0 + 0.5) / (2 + 1))
+        for value in p[2:]:
+            self.assertAlmostEqual(value, 0.5 / 3)
+
+    def test_a1_rows_are_excluded_and_do_not_share_the_a2_weight(self):
+        a2 = [
+            labelled_row(1, 0, 1, "A2", positives={0}),
+            labelled_row(2, 0, 1, "A2"),
+        ]
+        expected = evaluation.fit_a2_prevalence(a2)
+        # A1の行（同じエピソードを含む、正例の多い行）を混ぜても値は変わらない
+        a1 = [
+            labelled_row(1, 0, 1, "A1", positives=set(range(34))),
+            labelled_row(3, 0, 1, "A1", positives={5}),
+        ]
+        self.assertEqual(evaluation.fit_a2_prevalence(a1 + a2 + a1), expected)
+        # A2内の重みは各エピソード1（A1と等分しない）
+        self.assertAlmostEqual(expected[0], (1.0 + 0.5) / (2 + 1))
+
+    def test_jeffreys_keeps_the_endpoints_inside_zero_and_one(self):
+        rows = [labelled_row(s, 0, 1, "A2", positives={0}) for s in range(3)]
+        p = evaluation.fit_a2_prevalence(rows)
+        self.assertAlmostEqual(p[0], 3.5 / 4)
+        self.assertAlmostEqual(p[1], 0.5 / 4)
+        self.assertTrue(all(0.0 < value < 1.0 for value in p))
+
+    def test_no_a2_train_row_stops(self):
+        with self.assertRaises(evaluation.RiichiWaitV2Stop):
+            evaluation.fit_a2_prevalence([])
+        with self.assertRaises(evaluation.RiichiWaitV2Stop):
+            evaluation.fit_a2_prevalence([labelled_row(1, 0, 1, "A1")])
+
+    def test_a_row_without_34_labels_fails_closed(self):
+        row = replace(labelled_row(1, 0, 1, "A2"), labels=(False,) * 33)
+        with self.assertRaises(evaluation.RiichiWaitV2Error):
+            evaluation.fit_a2_prevalence([row])
+
+
 def frozen_245_selection(path):
     """#245 v1の固定条件を満たす最小のselection文書（合成）。"""
     document = {
@@ -656,10 +709,48 @@ class SelectDriverTest(unittest.TestCase):
         self.assertEqual(stored["support"]["valid"]["A2"]["rows"], 1)
         self.assertNotIn("test", stored["support"])  # dev-evalの行は作らない
         self.assertEqual(stored["feature_names"][0], "bias")
+        self.assertEqual(stored["schema"], "lisjong-riichi-wait-v2-selection-v2")
+        baseline = stored["a2_baseline"]
+        self.assertEqual(
+            {k: v for k, v in baseline.items() if k != "probabilities"},
+            evaluation.A2_BASELINE_SPEC,
+        )
+        self.assertEqual(len(baseline["probabilities"]), 34)
+        self.assertTrue(all(0.0 < p < 1.0 for p in baseline["probabilities"]))
         before = output.read_bytes()
         with self.assertRaises(FileExistsError):
             self.select(output)
         self.assertEqual(output.read_bytes(), before)
+
+    def test_the_a2_baseline_is_fit_on_train_rows_only(self):
+        real_split = evaluation._split_rows
+        seen = {}
+
+        def splits(sources, *, flip_valid=False):
+            rows = real_split(sources)
+            seen["train"] = rows["train"]
+            if flip_valid:
+                rows["valid"] = [
+                    replace(r, labels=tuple(not x for x in r.labels))
+                    for r in rows["valid"]
+                ]
+            return rows
+
+        documents = []
+        for flip in (False, True):
+            with mock.patch.object(
+                evaluation,
+                "_split_rows",
+                lambda s, flip=flip: splits(s, flip_valid=flip),
+            ):
+                documents.append(self.select(self.root / f"selection-{flip}.json"))
+        train_seeds = {row.seed for row in seen["train"]}
+        self.assertEqual(train_seeds, {SEED})
+        expected = list(evaluation.fit_a2_prevalence(seen["train"]))
+        # validを変えると選択の値は変わるが、baselineはtrainだけで決まる
+        self.assertNotEqual(documents[0]["l2_grid"], documents[1]["l2_grid"])
+        for document in documents:
+            self.assertEqual(document["a2_baseline"]["probabilities"], expected)
 
     def test_a_missing_or_changed_coverage_stops_before_labels(self):
         coverage = self.source / "coverage.json"
