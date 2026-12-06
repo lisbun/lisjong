@@ -4,9 +4,11 @@ import ast
 import hashlib
 import inspect
 import json
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
+from math import log
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +28,7 @@ from test_learning_riichi_deal_in_estimator import policy_input
 from test_learning_riichi_deal_in_source import tiles, tt
 
 from lisjong.belief.canonical_axes import tile_type_index
+from lisjong.learning import riichi_wait_evaluation as v1_evaluation
 from lisjong.learning import riichi_wait_v2_estimator as estimator_module
 from lisjong.learning import riichi_wait_v2_evaluation as evaluation
 from lisjong.learning.hand_belief_accuracy import Preset
@@ -391,6 +394,23 @@ class RowGroupTest(unittest.TestCase):
         self.assertTrue(built[2].labels[index])
         self.assertFalse(built[1].labels[index])
 
+    def test_swapping_hidden_truths_changes_only_the_labels(self):
+        row = labelled(20, second_riichi=True)
+        truths = {o.seat: o for o in row.opponents}
+        swapped = replace(
+            row,
+            opponents=tuple(
+                replace(o, truth=truths[{1: 2, 2: 1}.get(o.seat, o.seat)].truth)
+                for o in row.opponents
+            ),
+        )
+        before = {r.episode[1]: r for r in evaluation.build_rows([row])}
+        after = {r.episode[1]: r for r in evaluation.build_rows([swapped])}
+        for seat in (1, 2):
+            self.assertEqual(after[seat].table, before[seat].table)
+        self.assertEqual(after[1].labels, before[2].labels)
+        self.assertEqual(after[2].labels, before[1].labels)
+
     def test_a_missing_target_truth_fails_closed(self):
         row = labelled(20, second_riichi=True)
         row = replace(row, opponents=tuple(o for o in row.opponents if o.seat != 2))
@@ -422,14 +442,19 @@ class WeightAndLossTest(unittest.TestCase):
         self.assertEqual(evaluation.episode_weights(rows), [0.5, 0.5, 1.0, 1.0])
 
     def test_group_loss_is_tile_then_row_then_episode_macro(self):
-        model = LogisticWaitModelV2(weights=(("bias", 0.0),))  # p = 0.5
-        rows = [
-            synthetic(1, 0, 1, "A1"),
+        # bias 0（p=0.5）、特徴xがあればp=0.75
+        model = LogisticWaitModelV2(weights=(("bias", 0.0), ("x", log(3.0))))
+        marked = replace(
             synthetic(1, 0, 1, "A1", label=True),
-            synthetic(2, 0, 1, "A1"),
-        ]
-        loss = evaluation.group_log_loss(model, rows)
-        self.assertAlmostEqual(loss, -__import__("math").log(0.5))
+            table=((("bias", 1.0), ("x", 1.0)),) + ((("bias", 1.0),),) * 33,
+        )
+        rows = [marked, synthetic(1, 0, 1, "A1"), synthetic(2, 0, 1, "A1")]
+        first = (-log(0.75) + 33 * log(2.0)) / 34
+        episode_1 = (first + log(2.0)) / 2
+        expected = (episode_1 + log(2.0)) / 2
+        self.assertAlmostEqual(evaluation.group_log_loss(model, rows), expected)
+        # 行の単純平均（micro）とは異なる値になる
+        self.assertNotAlmostEqual(expected, (first + 2 * log(2.0)) / 3)
         with self.assertRaises(evaluation.RiichiWaitV2Stop):
             evaluation.group_log_loss(model, [])
 
@@ -509,7 +534,40 @@ class SelectionRuleTest(unittest.TestCase):
         self.assertAlmostEqual(model.predict_table(rows[0].table)[0], rate, places=3)
 
 
+def frozen_245_selection(path):
+    """#245 v1の固定条件を満たす最小のselection文書（合成）。"""
+    document = {
+        "schema": v1_evaluation.SELECTION_SCHEMA,
+        "feature_set": "riichi-wait-features-v1",
+        "clip_epsilon": CLIP_EPSILON,
+        "bootstrap": {
+            "resamples": v1_evaluation.BOOTSTRAP_RESAMPLES,
+            "seed": v1_evaluation.BOOTSTRAP_SEED,
+        },
+        "l2_grid": [{"l2": l2, "valid_log_loss": 0.1} for l2 in v1_evaluation.L2_GRID],
+        "chosen_l2": 1.0,
+        "models": {
+            "baseline1_prevalence": {"probabilities": [0.1] * 34},
+            "baseline2_classical_platt": {"intercept": 0.0, "slope": 0.0},
+            "estimator_logistic": {
+                "feature_set": "riichi-wait-features-v1",
+                "weights": {"bias": -2.0},
+            },
+        },
+        "used_seeds": {"train": [1], "valid": [2], "test": []},
+        "source_manifest": {"sha256": "0" * 64},
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 class SelectDriverTest(unittest.TestCase):
+    """合成sourceで登録identityを固定し、その後の改変・欠落・失敗を確かめる。"""
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
@@ -528,9 +586,13 @@ class SelectDriverTest(unittest.TestCase):
             [make_facts_of(r) for r in rows],
             splits={"train": [SEED], "valid": [SEED + 1], "test": [SEED + 2]},
         )
-        self.digest = hashlib.sha256(
-            (self.source / "manifest.json").read_bytes()
-        ).hexdigest()
+        (self.source / "coverage.json").write_text('{"coverage": "synthetic"}')
+        # 登録値は、改変前のfixtureに対してここで一度だけ固定する
+        self.registered = (
+            (sha(self.source / "manifest.json"), sha(self.source / "coverage.json")),
+        )
+        self.selection_245 = self.root / "selection-245.json"
+        self.selection_245_sha256 = frozen_245_selection(self.selection_245)
         self.preset = Preset(
             preset_id="test",
             version=1,
@@ -543,20 +605,36 @@ class SelectDriverTest(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
-    def select(self, output, digests=None, revision="d" * 40):
+    def select(self, output, *, sources=None, selection=None, revision="d" * 40):
         with (
             mock.patch.object(evaluation, "PRESET_257", self.preset),
+            mock.patch.object(evaluation, "REGISTERED_257_UNITS", self.registered),
+            mock.patch.object(
+                evaluation, "SELECTION_245_SHA256", self.selection_245_sha256
+            ),
             mock.patch.object(evaluation, "VALID_MIN_HANCHAN", 1),
             mock.patch.object(evaluation, "VALID_MIN_EPISODES", 1),
         ):
             return evaluation.select(
-                [self.source],
-                [self.digest] if digests is None else digests,
+                [self.source] if sources is None else sources,
                 output,
+                selection_245=self.selection_245 if selection is None else selection,
                 lisjong_revision=revision,
             )
 
-    def test_select_writes_the_registered_identity_and_never_overwrites(self):
+    def assert_stops_before_labels(self, error=Exception, **kwargs):
+        output = self.root / "never.json"
+        with (
+            mock.patch.object(evaluation, "read_labelled_source") as read,
+            mock.patch.object(evaluation, "fit") as fit,
+            self.assertRaises(error),
+        ):
+            self.select(output, **kwargs)
+        read.assert_not_called()
+        fit.assert_not_called()
+        self.assertFalse(output.exists())
+
+    def test_select_records_the_checked_identity_and_never_overwrites(self):
         output = self.root / "selection.json"
         document = self.select(output)
         stored = json.loads(output.read_text(encoding="utf-8"))
@@ -564,34 +642,110 @@ class SelectDriverTest(unittest.TestCase):
         self.assertEqual(stored["feature_set"], FEATURE_SET)
         self.assertIn(stored["chosen_l2"], evaluation.L2_GRID)
         self.assertEqual(
-            list(stored["population"]["manifest_sha256"].values()), [self.digest]
+            stored["registered_units"],
+            [
+                {
+                    "manifest_sha256": self.registered[0][0],
+                    "coverage_sha256": self.registered[0][1],
+                }
+            ],
         )
+        self.assertEqual(stored["selection_245_sha256"], self.selection_245_sha256)
+        self.assertEqual(stored["lisjong_revision_declared"], "d" * 40)
         self.assertEqual(stored["support"]["train"]["A2"]["rows"], 2)
         self.assertEqual(stored["support"]["valid"]["A2"]["rows"], 1)
         self.assertNotIn("test", stored["support"])  # dev-evalの行は作らない
         self.assertEqual(stored["feature_names"][0], "bias")
+        before = output.read_bytes()
         with self.assertRaises(FileExistsError):
             self.select(output)
+        self.assertEqual(output.read_bytes(), before)
 
-    def test_identity_errors_stop_before_reading_labels(self):
-        cases = (
-            ([], evaluation.RiichiWaitV2Error),
-            (["0" * 64], evaluation.RiichiWaitV2Error),
-            (["X" * 64], evaluation.RiichiWaitV2Error),
-            ([None, None], evaluation.RiichiWaitV2Error),
+    def test_a_missing_or_changed_coverage_stops_before_labels(self):
+        coverage = self.source / "coverage.json"
+        coverage.write_text('{"coverage": "replaced"}')
+        self.assert_stops_before_labels(evaluation.RiichiWaitV2Error)
+        coverage.unlink()
+        self.assert_stops_before_labels(evaluation.RiichiWaitV2Error)
+
+    def test_an_unregistered_manifest_or_unit_count_stops_before_labels(self):
+        other = self.root / "other"
+        shutil.copytree(self.source, other)
+        manifest = other / "manifest.json"
+        manifest.write_text(manifest.read_text(encoding="utf-8") + " ")
+        self.assert_stops_before_labels(evaluation.RiichiWaitV2Error, sources=[other])
+        self.assert_stops_before_labels(evaluation.RiichiWaitV2Error, sources=[])
+        self.assert_stops_before_labels(
+            evaluation.RiichiWaitV2Error, sources=[self.source, self.source]
         )
-        for digests, error in cases:
-            digests = [self.digest] * 2 if digests == [None, None] else digests
-            with self.subTest(digests=digests):
-                with (
-                    mock.patch.object(evaluation, "read_labelled_source") as read,
-                    self.assertRaises(error),
-                ):
-                    self.select(self.root / "never.json", digests)
-                read.assert_not_called()
-        with self.assertRaises(evaluation.RiichiWaitV2Error):
-            self.select(self.root / "never.json", revision="abc")
-        self.assertFalse((self.root / "never.json").exists())
+
+    def test_a_missing_or_changed_245_selection_stops_before_labels(self):
+        self.assert_stops_before_labels(selection=self.root / "absent.json")
+        changed = self.root / "changed-245.json"
+        changed.write_bytes(self.selection_245.read_bytes() + b" ")
+        self.assert_stops_before_labels(ValueError, selection=changed)
+
+    def test_a_malformed_revision_stops_before_labels(self):
+        self.assert_stops_before_labels(evaluation.RiichiWaitV2Error, revision="abc")
+
+    def test_a_non_finite_coefficient_stops_without_output(self):
+        output = self.root / "selection.json"
+        with (
+            mock.patch.object(
+                evaluation, "fit_logistic", lambda *a: [float("inf")] * a[1]
+            ),
+            self.assertRaises(evaluation.RiichiWaitV2Stop),
+        ):
+            self.select(output)
+        self.assertFalse(output.exists())
+
+    def test_a_serialization_failure_leaves_no_output(self):
+        output = self.root / "selection.json"
+        with (
+            mock.patch.object(
+                evaluation, "canonical_json_text", side_effect=ValueError("nan")
+            ),
+            self.assertRaises(ValueError),
+        ):
+            self.select(output)
+        self.assertFalse(output.exists())
+
+    def test_a_write_failure_removes_only_its_own_file(self):
+        output = self.root / "selection.json"
+        real_open = Path.open
+
+        class Failing:
+            def __init__(self, stream):
+                self.stream = stream
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.stream.close()
+
+            def write(self, text):
+                self.stream.write(text[:10])
+                raise OSError(28, "No space left on device")
+
+            def close(self):
+                self.stream.close()
+
+        def failing_open(path, *args, **kwargs):
+            stream = real_open(path, *args, **kwargs)
+            return Failing(stream) if path == output else stream
+
+        with (
+            mock.patch.object(Path, "open", failing_open),
+            self.assertRaises(OSError),
+        ):
+            self.select(output)
+        self.assertFalse(output.exists())
+        # 既存のfileは書込み前に拒否し、消さない
+        output.write_text("existing")
+        with self.assertRaises(FileExistsError):
+            evaluation.write_new_text(output, "new")
+        self.assertEqual(output.read_text(), "existing")
 
 
 def make_facts_of(row):

@@ -6,14 +6,21 @@
 
 ```text
 python -m lisjong.learning.riichi_wait_v2_evaluation select \\
-    --manifest-sha256 HEX [--manifest-sha256 HEX ...] \\
-    --lisjong-revision SHA --output SELECTION.json SOURCE [SOURCE ...]
+    --selection-245 SELECTION_245.json --lisjong-revision SHA \\
+    --output SELECTION.json UNIT0 UNIT1 UNIT2 UNIT3
 ```
 
-``--manifest-sha256``はsourceと同じ順で、各chunkの``manifest.json``のSHA-256（#257の
-生成記録の値）を渡す。ラベルを読む前に、件数・順序・値とseed範囲（train 933000..933159 /
-valid 933160..933239 / eval 933240..933399）を照合し、一致しなければ止める。
+ラベルを読む前に、次を照合し、一致しなければ止める（出力は作らない）。
+
+- sourceが#257の登録済み4 unitそのものであること（unit順、各unitの``manifest.json``と
+  ``coverage.json``のSHA-256が生成記録の値と一致。``REGISTERED_257_UNITS``）
+- #245の凍結selectionが登録済みのSHA-256と一致し、v1の固定条件を満たすこと
+- seed範囲（train 933000..933159 / valid 933160..933239 / eval 933240..933399）とproducer
+
+元ZIP・archive・``generation.json``の照合は、select前にユーザー環境の既存の復元手順で行い
+記録する。``--lisjong-revision``は申告値で、実行コードとの一致はselect前の手順で別に照合する。
 eval（dev-eval）の行は作らない（開発中の診断専用で、選択には使わない）。
+出力は直列化を済ませてから新規fileへ書き、書込みに失敗したら自分が作ったfileだけを消す。
 
 ## 行と群
 
@@ -58,6 +65,7 @@ from lisjong.learning.hand_belief_accuracy import (
     PRESET_257,
     check_population,
     kyoku_instances,
+    load_245_model,
     s1_scope_seat,
 )
 from lisjong.learning.hand_belief_source import (
@@ -91,7 +99,6 @@ ROW_PREDICATES = {
     ),
 }
 OBJECTIVE = "equal-weight mean of the A1 and A2 valid episode-macro log losses"
-_HEX64 = re.compile(r"[0-9a-f]{64}")
 _HEX40 = re.compile(r"[0-9a-f]{40}")
 
 
@@ -214,6 +221,8 @@ def fit(tile_rows, l2: float) -> LogisticWaitModelV2:
         raise _E("no training rows")
     ordered = (BIAS, *[name for name in names if name != BIAS])
     solved = fit_logistic(_patterns(tile_rows, ordered), len(ordered), l2)
+    if not all(isfinite(weight) for weight in solved):
+        raise RiichiWaitV2Stop(f"a non-finite coefficient at L2 {l2}")
     return LogisticWaitModelV2(
         weights=tuple((name, weight) for name, weight in zip(ordered, solved))
     )
@@ -300,25 +309,60 @@ def choose_l2(
 # --- 実行 ------------------------------------------------------------------
 
 
-def check_manifest_digests(
-    sources: Sequence[Path], expected: Sequence[str]
-) -> list[str]:
-    """各chunkの``manifest.json``が、登録済みのSHA-256と順に一致するか（ラベルは読まない）。"""
-    if not sources:
-        raise _E("no source")
-    if len(sources) != len(expected):
-        raise _E("give exactly one --manifest-sha256 per source, in source order")
-    actual = []
-    for source, digest in zip(sources, expected):
-        if not _HEX64.fullmatch(digest):
-            raise _E("a manifest SHA-256 must be 64 lowercase hex digits")
-        value = hashlib.sha256(
-            (Path(source) / "manifest.json").read_bytes()
-        ).hexdigest()
-        if value != digest:
-            raise _E(f"{source}: the manifest does not match the registered SHA-256")
-        actual.append(value)
-    return actual
+# #257の生成記録（lisbun/lisjong#257 issuecomment-6037482397）の4 unit。sourceから
+# 計算した値ではなく、生成時に独立に記録した値を期待値とする。
+REGISTERED_257_UNITS = (
+    (
+        "f5e4300e9148c6ec31213f583780f2c30ea8ca84d00523f55eff2b688778e578",
+        "19b7e9b2940d6c325802e211a636433cbb027f9b937c750f10b9b05207bfc180",
+    ),
+    (
+        "d60cd3df057f077b191f9b38620862b476932d1e80a750f87b3cff351cf0a048",
+        "09037bfc7796cdc17069042744dbb7cb28f92970d3e7109cc4fa481b568e3250",
+    ),
+    (
+        "5f5e4c0ec93090ee68370d9dc9ebea0075aa9bf0c18c58b471a4a2182ffd56cc",
+        "bd95940a7a040f6ced8c1d0a396ac203d8ac682aeb894b18600d2cdcee9ae9a0",
+    ),
+    (
+        "14b3eb9d015b2ce9819e9afc77d5740cdbd3dd75f9745a9b2b2234b7df76dcd6",
+        "4fa10e1140658afee4de1c5f36337f90ce197172ccab014f65564fe6d1628c73",
+    ),
+)
+# #245の凍結selection（lisbun/lisjong#245 issuecomment-5994603761）
+SELECTION_245_SHA256 = (
+    "14475264d7fe4137a9ac8a23ee1d27b420bff2f4434c6e93ca72ecfcf24ccc38"
+)
+
+
+def _file_sha256(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_registered_units(sources: Sequence[Path]) -> list[dict[str, str]]:
+    """sourceが登録済みの4 unitそのものか（unit順、manifest・coverageのSHA-256）。
+
+    ラベルは読まない。元ZIP・archive・``generation.json``の照合は、select前にユーザー
+    環境の既存の復元手順（``restore_unit``）で行い、記録する（ここでは扱わない）。
+    """
+    registered = REGISTERED_257_UNITS
+    if len(sources) != len(registered):
+        raise _E(f"give exactly the {len(registered)} registered units, in unit order")
+    identity = []
+    for index, (source, (manifest, coverage)) in enumerate(zip(sources, registered)):
+        for name, expected in (
+            ("manifest.json", manifest),
+            ("coverage.json", coverage),
+        ):
+            actual = _file_sha256(Path(source) / name)
+            if actual is None:
+                raise _E(f"unit {index}: {name} is missing")
+            if actual != expected:
+                raise _E(f"unit {index}: {name} does not match the registered SHA-256")
+        identity.append({"manifest_sha256": manifest, "coverage_sha256": coverage})
+    return identity
 
 
 def _split_rows(sources: Sequence[Path]) -> dict[str, list[V2Row]]:
@@ -334,20 +378,38 @@ def _split_rows(sources: Sequence[Path]) -> dict[str, list[V2Row]]:
     return result
 
 
+def write_new_text(path: Path, text: str) -> None:
+    """新しいfileだけへ書く。書込みに失敗したら、自分が作ったfileだけを消す。"""
+    with path.open("x", encoding="utf-8", newline="\n") as stream:
+        try:
+            stream.write(text)
+        except BaseException:
+            stream.close()
+            path.unlink()
+            raise
+
+
 def select(
     sources: Sequence[Path],
-    manifest_sha256: Sequence[str],
     output: Path,
     *,
+    selection_245: Path,
     lisjong_revision: str,
 ) -> dict[str, object]:
+    """登録identityを照合してから、v2の共有モデルを当てはめL2を選ぶ。
+
+    ``lisjong_revision``は実行者が申告する値で、実行コードとの一致はこの関数では
+    証明しない。clean checkout / installed revisionとの照合は、select前の手順で別に
+    行い記録する。
+    """
     output = Path(output)
-    if output.exists():
+    if output.exists() or output.is_symlink():
         raise FileExistsError(f"refusing to overwrite {output}")
     if not _HEX40.fullmatch(lisjong_revision):
         raise _E("the lisjong revision must be a full 40-hex commit id")
     sources = [Path(source) for source in sources]
-    check_manifest_digests(sources, manifest_sha256)
+    registered = check_registered_units(sources)
+    load_245_model(Path(selection_245), SELECTION_245_SHA256)
     population = check_population(sources, PRESET_257.expected())
     rows = _split_rows(sources)
     check_support(rows["train"], rows["valid"])
@@ -371,13 +433,16 @@ def select(
         "l2_grid": grid,
         "chosen_l2": chosen_l2,
         "model": {"feature_set": model.feature_set, "weights": dict(model.weights)},
+        "registered_units": registered,
+        "selection_245_sha256": SELECTION_245_SHA256,
         "population": population,
         "split_preset": {"preset_id": PRESET_257.preset_id, **PRESET_257.expected()},
-        "lisjong_revision": lisjong_revision,
+        "lisjong_revision_declared": lisjong_revision,
         "support": {name: support(value) for name, value in rows.items()},
     }
-    with output.open("x", encoding="utf-8", newline="\n") as stream:
-        stream.write(canonical_json_text(document))
+    # 直列化を先に済ませ、失敗しても出力fileを作らない
+    text = canonical_json_text(document)
+    write_new_text(output, text)
     return document
 
 
@@ -386,16 +451,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     select_parser = commands.add_parser("select")
     select_parser.add_argument("sources", type=Path, nargs="+")
-    select_parser.add_argument(
-        "--manifest-sha256", action="append", required=True, dest="manifest_sha256"
-    )
+    select_parser.add_argument("--selection-245", type=Path, required=True)
     select_parser.add_argument("--lisjong-revision", required=True)
     select_parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args(argv)
     document = select(
         arguments.sources,
-        arguments.manifest_sha256,
         arguments.output,
+        selection_245=arguments.selection_245,
         lisjong_revision=arguments.lisjong_revision,
     )
     summary = {
