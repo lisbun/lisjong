@@ -710,38 +710,51 @@ class SelectDriverTest(unittest.TestCase):
             self.select(output)
         self.assertFalse(output.exists())
 
-    def test_a_write_failure_removes_only_its_own_file(self):
-        output = self.root / "selection.json"
+    def test_write_or_close_failures_remove_only_its_own_file(self):
         real_open = Path.open
+        cases = {
+            "write": (True, False),  # writeが失敗、closeは成功
+            "close": (False, True),  # writeは成功、close（flush）で失敗
+            "write_and_close": (True, True),
+        }
+        for name, (fail_write, fail_close) in cases.items():
+            with self.subTest(case=name):
+                output = self.root / f"selection-{name}.json"
 
-        class Failing:
-            def __init__(self, stream):
-                self.stream = stream
+                class Failing:
+                    def __init__(self, stream):
+                        self.stream = stream
 
-            def __enter__(self):
-                return self
+                    def __enter__(self):
+                        return self
 
-            def __exit__(self, *exc):
-                self.stream.close()
+                    def __exit__(self, *exc):
+                        self.close()
 
-            def write(self, text):
-                self.stream.write(text[:10])
-                raise OSError(28, "No space left on device")
+                    def write(self, text):
+                        self.stream.write(text[:10])
+                        if fail_write:
+                            raise OSError(28, "No space left on device")
 
-            def close(self):
-                self.stream.close()
+                    def close(self):
+                        # 実際に閉じてから失敗を注入する（Windowsでも削除できる）
+                        self.stream.close()
+                        if fail_close:
+                            raise OSError(28, "flush failed on close")
 
-        def failing_open(path, *args, **kwargs):
-            stream = real_open(path, *args, **kwargs)
-            return Failing(stream) if path == output else stream
+                def failing_open(path, *args, output=output, **kwargs):
+                    stream = real_open(path, *args, **kwargs)
+                    return Failing(stream) if path == output else stream
 
-        with (
-            mock.patch.object(Path, "open", failing_open),
-            self.assertRaises(OSError),
-        ):
-            self.select(output)
-        self.assertFalse(output.exists())
-        # 既存のfileは書込み前に拒否し、消さない
+                with (
+                    mock.patch.object(Path, "open", failing_open),
+                    self.assertRaises(OSError),
+                ):
+                    self.select(output)
+                self.assertFalse(output.exists())
+
+    def test_an_existing_file_is_refused_and_kept(self):
+        output = self.root / "selection.json"
         output.write_text("existing")
         with self.assertRaises(FileExistsError):
             evaluation.write_new_text(output, "new")

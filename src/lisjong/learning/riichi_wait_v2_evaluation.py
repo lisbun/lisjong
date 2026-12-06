@@ -379,14 +379,17 @@ def _split_rows(sources: Sequence[Path]) -> dict[str, list[V2Row]]:
 
 
 def write_new_text(path: Path, text: str) -> None:
-    """新しいfileだけへ書く。書込みに失敗したら、自分が作ったfileだけを消す。"""
-    with path.open("x", encoding="utf-8", newline="\n") as stream:
+    """新しいfileだけへ書く。書込み・flush・closeのどれかが失敗したら、自分が作った
+    fileだけを消して例外を送出する（既存fileは``open("x")``で拒否し、消さない）。"""
+    stream = path.open("x", encoding="utf-8", newline="\n")
+    try:
         try:
             stream.write(text)
-        except BaseException:
+        finally:
             stream.close()
-            path.unlink()
-            raise
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def select(
