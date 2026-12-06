@@ -451,6 +451,27 @@ class ScopedWaitEstimator(Protocol):
         ...
 
 
+def s1_scope_seat(decision) -> int | None:
+    """#245（S1）の対象条件を満たす判断なら、そのリーチ者の席を返す。
+
+    観測者は非リーチ、他家のリーチ者がちょうど1人、合法な打牌の牌種が2以上、選んだ行動が
+    打牌。#285のA1もこの条件をそのまま使う。
+    """
+    if not isinstance(decision.selected_action, DiscardAction):
+        return None
+    candidates = {
+        action.tile.tile_type
+        for action in decision.legal_actions
+        if isinstance(action, DiscardAction)
+    }
+    if len(candidates) < 2:
+        return None
+    try:
+        return riichi_view(decision.policy_input).riichi_seat
+    except ValueError:
+        return None
+
+
 class Riichi245Estimator:
     """凍結済みの#245推定器。S1の対象条件のリーチ者の行だけで値を出す。"""
 
@@ -470,19 +491,7 @@ class Riichi245Estimator:
 
     def scope_seat(self, decision) -> int | None:
         """S1の対象ならリーチ者の席を返す。"""
-        if not isinstance(decision.selected_action, DiscardAction):
-            return None
-        candidates = {
-            action.tile.tile_type
-            for action in decision.legal_actions
-            if isinstance(action, DiscardAction)
-        }
-        if len(candidates) < 2:
-            return None
-        try:
-            return riichi_view(decision.policy_input).riichi_seat
-        except ValueError:
-            return None
+        return s1_scope_seat(decision)
 
     def predict(self, policy_input) -> Sequence[float]:
         predicted = self.model.predict(policy_input)

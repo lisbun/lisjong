@@ -68,7 +68,15 @@ def riichi_view(policy_input: PolicyInput) -> RiichiView:
     ]
     if len(opponents) != 1:
         raise ValueError("not exactly one riichi opponent")
-    riichi_seat = opponents[0]
+    return seat_view(policy_input, opponents[0])
+
+
+def seat_view(policy_input: PolicyInput, riichi_seat: int) -> RiichiView:
+    """指定したリーチ者の席について、`riichi_view`と同じ定義の要約を作る。
+
+    `riichi_view`の対象範囲（観測者は非リーチ・他家のリーチ者がちょうど1人）は検査しない。
+    対象範囲の判断は呼び出し側が行う（#285 v2は複数リーチ・観測者リーチも扱う）。
+    """
     riichi_player = policy_input.players[riichi_seat]
     if not riichi_player.discards:
         raise ValueError("the riichi player has no discard")
@@ -265,4 +273,5 @@ __all__ = [
     "candidate_features",
     "classical_score",
     "riichi_view",
+    "seat_view",
 ]
