@@ -381,6 +381,18 @@ class MetricTest(unittest.TestCase):
         ):
             self.assertNotEqual(formal.judge_group("A1", rows)["verdict"], "EXCLUDED")
 
+    def test_the_reliability_table_gives_each_episode_equal_weight(self):
+        # エピソード1は1行（全牌0.003）、エピソード2は3行（全牌0.4）
+        rows = [scored(1, 0, 0.003, 0.5)] + [scored(2, 0, 0.4, 0.5)] * 3
+        table = formal.evaluate(rows, "candidate")["reliability"]
+        by_range = {(b["low"], b["high"]): b for b in table}
+        low, middle = by_range[(0.0, 0.005)], by_range[(0.3, 0.5)]
+        self.assertAlmostEqual(low["weight"], 34.0)
+        self.assertAlmostEqual(middle["weight"], 34.0)
+        self.assertAlmostEqual(middle["mean_probability"], 0.4)
+        self.assertAlmostEqual(middle["positive_rate"], 1 / 34)
+        self.assertEqual(by_range[(0.1, 0.2)], {"low": 0.1, "high": 0.2, "weight": 0.0})
+
     def test_probabilities_outside_the_clip_range_fail_closed(self):
         with self.assertRaises(RiichiWaitV2Error):
             formal.evaluate([scored(1, 0, 1.0, 0.5)], "candidate")

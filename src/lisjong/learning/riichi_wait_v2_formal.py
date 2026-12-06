@@ -23,6 +23,24 @@ python -m lisjong.learning.riichi_wait_v2_formal test \\
 - producerが事前登録したproducer（#279の方式、``--test-producer``）と全fieldで一致し、
   selectionのproducerとはrevision系のfieldだけが違うこと
 
+## 実行前のgate（このmoduleの外。selectと同じ方式で、満たさなければ起動しない）
+
+``--code-revision``は形式（40桁）だけを検査する申告値で、実行コードとの一致はここでは
+照合しない。formal（1回）の直前に、ユーザー環境の固定scriptで次を照合し、#285へ記録する。
+
+- 実行するcheckoutがclean（未追跡fileなし）で、``HEAD``が本経路のmerge commit。
+  ``--code-revision``にはそのcommitを渡す
+- lisjongはそのcheckoutから通常install（editableなし）し、``lisjong.__file__``がvenvを指し、
+  installされた``src/lisjong``がcheckoutと一致。``python -I``、``PYTHONPATH``なし
+- native wheelがmerge commitのmain CI artifact（BUILD-INFO・SHA256SUMS）で、
+  ``SOURCE_REVISION``がmerge commit、``API_VERSION``が一致し、Rust backendのprobeが通る
+- 生成の``generation.json``があり、2 unitの``manifest.json``・``coverage.json``のSHA-256が
+  #285に記録した値と一致する（``--unit-sha256``へ渡す値と同じ）
+- seed allocation（941000..941199）がlive ledgerでCOMMITTED
+
+write-onceは同じ出力先の上書きを防ぐだけで、別の出力先での再実行は防がない。formalは
+1回だけ実行し、STOP・失敗時も再試行しない（運用上の制約）。
+
 ## 判定（群ごとに別々）
 
 - A1: v2と#245の凍結v1を同じA1の行で比べる。A2: v2とselectionに凍結したA2 baseline
@@ -61,7 +79,12 @@ from lisjong.learning.riichi_wait_estimator import (
     LogisticWaitModel,
     clip_probability,
 )
-from lisjong.learning.riichi_wait_evaluation import L2_GRID, bootstrap_difference
+from lisjong.learning.riichi_wait_evaluation import (
+    _RELIABILITY_EDGES,
+    L2_GRID,
+    _Weighted,
+    bootstrap_difference,
+)
 from lisjong.learning.riichi_wait_v2_estimator import (
     CLIP_EPSILON,
     FEATURE_SET,
@@ -91,7 +114,6 @@ HOLD_MIN_HANCHAN = 50
 HOLD_MIN_EPISODES = 100
 REFERENCES = {"A1": "frozen #245 v1 estimator", "A2": "frozen A2 tile prevalence"}
 PASS_RULE = "the 95% interval upper end of the v2-minus-reference log loss is below 0"
-_RELIABILITY_EDGES = (0.0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0)
 _HEX40 = re.compile(r"[0-9a-f]{40}")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
@@ -250,12 +272,16 @@ def evaluate(rows: Sequence[ScoredRow], which: str) -> dict[str, object]:
     """``which``（candidate / reference）のepisode-macro指標と、半荘別の合計。
 
     ``per_game``は半荘ごとの（エピソード数、エピソードごとの平均lossの和）で、
-    ``bootstrap_difference``が使う（#245と同じ形）。
+    ``bootstrap_difference``が使う（#245と同じ形）。校正表も#245と同じく、各行に
+    そのエピソードの重み1を行数で等分した重みを付けて集計する。
     """
+    rows_per_episode: dict[tuple, int] = defaultdict(int)
+    for scored in rows:
+        rows_per_episode[(scored.row.seed, scored.row.episode)] += 1
     episodes: dict[tuple, dict[str, list[float]]] = defaultdict(
         lambda: defaultdict(list)
     )
-    bins = [[0, 0.0, 0] for _ in range(len(_RELIABILITY_EDGES) - 1)]
+    bins = [_Weighted() for _ in range(len(_RELIABILITY_EDGES) - 1)]
     for scored in rows:
         probabilities = getattr(scored, which)
         labels = scored.row.labels
@@ -264,7 +290,8 @@ def evaluate(rows: Sequence[ScoredRow], which: str) -> dict[str, object]:
         if not all(CLIP_EPSILON <= p <= 1.0 - CLIP_EPSILON for p in probabilities):
             raise _E("a probability outside the clip range")
         log_loss, brier = _row_metrics(probabilities, labels)
-        stats = episodes[(scored.row.seed, scored.row.episode)]
+        episode = (scored.row.seed, scored.row.episode)
+        stats = episodes[episode]
         stats["log_loss"].append(log_loss)
         stats["brier"].append(brier)
         stats["expected_kinds"].append(sum(probabilities))
@@ -272,13 +299,10 @@ def evaluate(rows: Sequence[ScoredRow], which: str) -> dict[str, object]:
         auc = _auc(probabilities, labels)
         if auc is not None:
             stats["auc"].append(auc)
+        weight = 1.0 / rows_per_episode[episode]
         for p, label in zip(probabilities, labels):
-            for index in range(len(bins)):
-                if p <= _RELIABILITY_EDGES[index + 1] or index == len(bins) - 1:
-                    bins[index][0] += 1
-                    bins[index][1] += p
-                    bins[index][2] += label
-                    break
+            edge = next(i for i in range(len(bins)) if p <= _RELIABILITY_EDGES[i + 1])
+            bins[edge].add(weight, p, label)
     if not episodes:
         raise RiichiWaitV2Stop("no episode to evaluate")
     per_game: dict[str, dict[str, float]] = defaultdict(
@@ -307,13 +331,9 @@ def evaluate(rows: Sequence[ScoredRow], which: str) -> dict[str, object]:
             "episodes_with_auc": len(means["auc"]),
         },
         "reliability": [
-            {
-                "upper": _RELIABILITY_EDGES[index + 1],
-                "tiles": tiles,
-                "mean_probability": (total / tiles) if tiles else None,
-                "positive_rate": (positive / tiles) if tiles else None,
-            }
-            for index, (tiles, total, positive) in enumerate(bins)
+            {"low": _RELIABILITY_EDGES[i], "high": _RELIABILITY_EDGES[i + 1]}
+            | bins[i].summary()
+            for i in range(len(bins))
         ],
         "per_game": dict(sorted(per_game.items())),
     }
