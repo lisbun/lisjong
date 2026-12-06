@@ -1,5 +1,11 @@
 """lisjongの具体Policy実装。"""
 
+from lisjong.policies.all_last_placement_riichi_response import (
+    AllLastPlacementParameters,
+    AllLastPlacementRiichiResponsePolicy,
+    AllLastPlacementRules,
+    all_last_placement_search_space,
+)
 from lisjong.policies.attack_limited_mawashi_placement_aware_speed_call import (
     ClassicalAttackLimitedMawashiPolicy,
 )
@@ -83,6 +89,9 @@ from lisjong.policies.yakuhai_call_genbutsu_defense_finite_horizon_hand_value_aw
 )
 
 __all__ = [
+    "AllLastPlacementParameters",
+    "AllLastPlacementRiichiResponsePolicy",
+    "AllLastPlacementRules",
     "CheapFarGuardOpenHandYakuAwareCallPolicy",
     "ClassicalAttackLimitedMawashiPolicy",
     "FiniteHorizonCompletionPolicy",
@@ -116,6 +125,7 @@ __all__ = [
     "UkeirePolicy",
     "ValueAwareTwoStepUkeirePolicy",
     "YakuhaiCallGenbutsuDefenseFiniteHorizonHandValueAwarePolicy",
+    "all_last_placement_search_space",
     "riichi_response_hand_value_search_space",
     "riichi_response_search_space",
 ]
