@@ -23,41 +23,43 @@ Snapshot date: **2026-11-23**
 
 ## Current strength baseline
 
+[Project #84](https://github.com/lisbun/lisjong-project/issues/84)の初期Stableを以下に記録する。過去のChampionは当時の役割・API名・判定ラベル。Overallおよび継承・再確立は廃止。採用基準版、開発候補、長期比較用の固定baseline、個別承認する稼働版を区別する。
+
+### Heuristic Stable
+
 | Field | Current value |
 | --- | --- |
 | Arena identity | `placement-aware-speed-call` |
 | Implementation class | `PlacementAwareSpeedCallPolicy` |
 | Family | placement-aware speed-call heuristic over `targeted-honor-release-terminal-progression` |
-| Role | **current Heuristic Champion / current Overall Champion (DIRECT) / heuristic strength baseline (protocol-scoped)** |
+| Role | **Heuristic Stable**（採用時のexact identity） |
 | Heuristic-family promotion evidence | Arena #375: `arena-heuristic-candidate-aabb-half-v1` / `4p-red-half` |
-| Overall DIRECT evidence | [Arena #583](https://github.com/lisbun/lisjong-arena/issues/583) / [#588 formal-588b](https://github.com/lisbun/lisjong-arena/issues/588#issuecomment-6886499017), `arena-overall-champion-aabb-half-v1` / `4p-red-half` |
+| Historical Overall DIRECT evidence | [Arena #583](https://github.com/lisbun/lisjong-arena/issues/583) / [#588 formal-588b](https://github.com/lisbun/lisjong-arena/issues/588#issuecomment-6886499017), `arena-overall-champion-aabb-half-v1` / `4p-red-half` |
 
-`PlacementAwareSpeedCallPolicy` は lisjong-project #80 により current Heuristic Champion へ昇格する。authoritative promotion evidence は Arena #375 であり、lisjong revision `2a9debebdbbe4d10841fa4371a6cf6bf19ce9de1` の exact candidate を exact incumbent `TargetedHonorReleaseTerminalProgressionPolicy` と frozen family-internal protocol `arena-heuristic-candidate-aabb-half-v1` で比較した。
+`PlacementAwareSpeedCallPolicy` は lisjong-project #80 により 当時のHeuristic Championへ昇格した。authoritative promotion evidence は Arena #375 であり、lisjong revision `2a9debebdbbe4d10841fa4371a6cf6bf19ce9de1` の exact candidate を exact incumbent `TargetedHonorReleaseTerminalProgressionPolicy` と frozen family-internal protocol `arena-heuristic-candidate-aabb-half-v1` で比較した。
 
 ```text
 classification          CANDIDATE SUPERIOR
 result identity         2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9b6c180e2
 ```
 
-数値の詳細は下記 [`PlacementAwareSpeedCallPolicy` section](#placementawarespeedcallpolicy--current-heuristic-champion) と Arena #375 を正本とする。評価済み revision は strength evidence のanchorとして保持し、same class name / module pathだけをcontinuityの根拠にはしない。
+数値の詳細は下記 [`PlacementAwareSpeedCallPolicy` section](#placementawarespeedcallpolicy-adoption-evidence) と Arena #375 を正本とする。評価済み revision は strength evidence のanchorとして保持し、same class name / module pathだけをcontinuityの根拠にはしない。
 
 `targeted-honor-release-terminal-progression` は predecessor Heuristic Champion / historical comparator として残す（Arena #270 / project #67 evidenceは変更しない）。`mechanism-riichi-defense` はさらに前の predecessor Heuristic Champion / historical strength baseline、`yakuhai-call` はさらに前の predecessor / historical anchor として、明示的にlockされたresearch-source roleを維持する。
 
-Overall Champion designationはこの文書では確立せず、project-levelの記録を写す。project #80 completion recordの`INHERITED` designationは、Learning ChampionがArm Yだった時点のhistorical recordである。下記のLearning Champion昇格（project #127）の後、current pair（`placement-aware-speed-call`対exact L2a M1+R1）のdirect cross-family比較[Arena #583](https://github.com/lisbun/lisjong-arena/issues/583) / [#588](https://github.com/lisbun/lisjong-arena/issues/588#issuecomment-6886499017) `formal-588b`が`HEURISTIC CHAMPION SUPERIOR`（`D=mean(L rank−H rank)=+0.4775`、95% `[+0.368, +0.587]`、result identity `5f337edd57e7283db4106b081f39904911c0baa9bb2509057c0841a002b60edc`）となり、ユーザー承認により **current Overall Champion = `placement-aware-speed-call`（Heuristic / DIRECT）** と指定された（正本: [project #69の2026-11-15記録](https://github.com/lisbun/lisjong-project/issues/69#issuecomment-6886584183)）。このdesignationはこのexact pairのDIRECT結果に限る。RiichiLab bot profile、serving default、production deploymentの変更は含まない。
+歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。[Project #83](https://github.com/lisbun/lisjong-project/issues/83)の必要なgateを実施する。
 
-```text
-Heuristic Champion promotion
-!= migration of locked teacher/source populations
-!= Overall Champion designation
-!= direct cross-family superiority
-!= production/runtime default
-```
+## Heuristic Development — RR
 
-Arena #211 `Arm Y` / `Arm R` 等のhistorically locked research populationは、このdesignationによってsilent migrationしない。Runtime profile deploymentも引き続き別責務とする。
+[#387](https://github.com/lisbun/lisjong/issues/387)で指定した `RiichiResponsePlacementAwareSpeedCallPolicy` の `push_minimum_dora=1, push_minimum_live_wall=24, fold_maximum_dora=1`。東1局の[#379](https://github.com/lisbun/lisjong/issues/379)で支持された押し引きを改善の起点にする。
 
-## Learning Champion — L2a (M1+R1) composite
+[Arena #591](https://github.com/lisbun/lisjong-arena/issues/591#issuecomment-6898904723)の評価版は `e7156eeb9ec609fc0a57aba427bc5fb95f4f21b5`。500 blocks / 3,000半荘、+0.854 pt、95% [−0.645, +2.352]。**INCONCLUSIVE-DEVELOPMENT**。別revisionの同一性、半荘優越・非劣性は未確認。#387の実装・測定pinとは区別し、6候補は未評価。RR単体の正式評価を前提にせず、対RR改善を対Stable改善に読み替えない。
 
-The exact L2a M1+R1 composite is the **current Learning Champion**
+## Learning Stable — exact L2a (M1+R1)
+
+新規Learningはlisjong-learningが詳細を管理する。Learning Developmentは未指定。既存の採用記録とbindingは以下に残す。
+
+The exact L2a M1+R1 composite is the **initial Learning Stable**
 ([project #127](https://github.com/lisbun/lisjong-project/issues/127)).
 The exact #211 Arm Y is the **predecessor Learning Champion** and remains
 reachable through its historical serving binding.
@@ -88,17 +90,10 @@ Arm Y's unusually low win rate in this evaluation makes the effect very large,
 but does not establish superiority over the Heuristic Champion, in RiichiLab,
 or in production. Prior L2a OFFLINE-EVAL conclusions remain unchanged.
 
-This is a **Learning-family promotion only**. The Heuristic Champion remains
-`placement-aware-speed-call`. Under [project #69](https://github.com/lisbun/lisjong-project/issues/69),
-the historical Overall direct comparison (#281, old Arm Y) and
-Heuristic-family inheritance (#80) could not determine the **new pair**. The
-fresh direct comparison [Arena #583](https://github.com/lisbun/lisjong-arena/issues/583) /
+[Arena #583](https://github.com/lisbun/lisjong-arena/issues/583) /
 [#588](https://github.com/lisbun/lisjong-arena/issues/588#issuecomment-6886499017)
-was classified `HEURISTIC CHAMPION SUPERIOR`, and the current Overall Champion is
-`placement-aware-speed-call` (Heuristic / DIRECT;
-[project #69 record](https://github.com/lisbun/lisjong-project/issues/69#issuecomment-6886584183)).
-L2a remains the Learning Champion. Historical evidence and predecessor serving
-bindings remain intact.
+は400半荘で `HEURISTIC CHAMPION SUPERIOR`（平均順位 L−H +0.4775、95% [+0.368, +0.587]）。
+旧Arm Yとの#281、#80継承、[最後のDIRECT指定](https://github.com/lisbun/lisjong-project/issues/69#issuecomment-6886584183)は履歴として保持する。
 
 Serving continuity with the evaluated runtime was qualified before the
 promotion ([Arena PR #584 evidence](https://github.com/lisbun/lisjong-arena/pull/584#issuecomment-6723252254)):
@@ -134,13 +129,13 @@ can therefore still differ from the evaluation host in near-tie decisions.
 | `TerminalShantenProgressionMechanismRiichiDefensePolicy` | — | **evaluated experimental candidate; inconclusive; not promoted** | exact `mechanism-riichi-defense` parentの all-zero completion branch だけを expected terminal shanten 最小化へ置換 |
 | `TargetedHonorReleaseTerminalProgressionPolicy` | `targeted-honor-release-terminal-progression` | **predecessor Heuristic Champion / historical comparator** | far closed PUSH / all-zeroのtargeted honor-release conflictだけをexact R5で再判定。Arena #270でexact incumbentにCONFIRMED POSITIVE、project #67で昇格したが、Arena #375 / project #80で後継へ交代 |
 | `HandValueTradeoffTargetedHonorReleasePolicy` | — | **experimental candidate; evaluation pending** | predecessor Heuristic Champion `TargetedHonorReleaseTerminalProgressionPolicy` のconfirmed `R5_HONOR_ONLY_SWITCH`を保持し、それ以外のordinary discardへ#175 HandValue v2を合成 |
-| `PlacementAwareSpeedCallPolicy` | `placement-aware-speed-call` | **current Heuristic Champion / current Overall Champion (DIRECT) / heuristic strength baseline** | `TargetedHonorReleaseTerminalProgressionPolicy`をexact parentとし、Tanyao / Honitsu route確定型のスピード鳴き、役のない副露手のroute保持打牌、オーラス点数状況mode（トップ目SPEED / 大差ラス目VALUE）を追加（[#199](https://github.com/lisbun/lisjong/issues/199)）。Arena #375の`arena-heuristic-candidate-aabb-half-v1`でexact incumbentに対しCANDIDATE SUPERIOR、project #80で昇格 |
+| `PlacementAwareSpeedCallPolicy` | `placement-aware-speed-call` | **Heuristic Stable（採用時identity）** | `TargetedHonorReleaseTerminalProgressionPolicy`をexact parentとし、Tanyao / Honitsu route確定型のスピード鳴き、役のない副露手のroute保持打牌、オーラス点数状況mode（トップ目SPEED / 大差ラス目VALUE）を追加（[#199](https://github.com/lisbun/lisjong/issues/199)）。Arena #375の`arena-heuristic-candidate-aabb-half-v1`でexact incumbentに対しCANDIDATE SUPERIOR、project #80で昇格 |
 | `PlacementAwareSpeedCallKobalab0004DiscardPolicy` | — | **experimental candidate; evaluation pending; not in strength hierarchy** | current Heuristic Champion `PlacementAwareSpeedCallPolicy`の打牌decisionのうち、候補制限後の`_classify_branch()`がPUSHと分類した攻撃打牌だけ、FiniteHorizon / HandValueAware / 限定R5の比較をkobalab 0004の牌効率（受入最大・paijia / source順、全候補向聴悪化時は最小向聴の候補から比較）へ置き換えた候補。守備・鳴き・立直等はChampionと同じ。強さは未評価（[#226](https://github.com/lisbun/lisjong/issues/226)、[記録](placement-aware-speed-call-kobalab-0004-discard.md)） |
 | `PlacementAwareSpeedCallKobalab0004BeliefPaijiaDiscardPolicy` | — | **experimental candidate; evaluation pending; not in strength hierarchy** | 上記0004合成版のPUSH打牌で、paijiaの入力だけを`Kobalab0004BeliefPaijiaPolicy`と同じBelief由来の残余期待枚数（条件付き一様HandBelief）へ替えた別候補。候補制限・向聴数・受入・合成版fallback・非PUSH・非打牌判断は合成版と同じ。一様推定器では差は量子化による同点崩れに限られ、強さの改善は主張しない。後続評価の比較対象は合成版（[#230](https://github.com/lisbun/lisjong/issues/230)、[記録](placement-aware-speed-call-kobalab-0004-belief-paijia-discard.md)） |
 | `PlacementAwareSpeedCallSuitedPaijiaTiePolicy` | — (identity案 `placement-aware-speed-call-suited-paijia-tie-v1`) | **experimental candidate (implemented; not evaluated); not promoted** | Championの門前・通常自摸・リーチなし・オーラス外のPUSHで、FH all-zeroかつ限定R5を実行していない打牌のうち、HandValueAwareの5段階で同点の数牌だけを、公開未見枚数のkobalab 0004 paijia最小で選び直す候補（Championの打牌も最小なら維持）。強さ・変更頻度は未評価（[#330](https://github.com/lisbun/lisjong/issues/330)、[仕様](placement-aware-speed-call-suited-paijia-tie.md)） |
 | `SingleOpenGenbutsuPlacementAwareSpeedCallPolicy` | — (identity案 `placement-aware-speed-call-single-open-genbutsu-v1`) | **evaluated experimental candidate (development screen); NOT-SUPPORTED-DEVELOPMENT; not promoted** | Championの門前・通常自摸・リーチなし・副露者1人・オーラス特別modeなし・聴牌不可の打牌で、打牌後向聴数が同じで現在受入・retained real value・yaku route valueが下がらない、その副露者の河の現物があればそれへ替える候補（Championの打牌も現物なら維持）。Arena #526は変更頻度不足で終了。[#379](https://github.com/lisbun/lisjong/issues/379)の東1局対比較（6,000局）は標本1,498・平均 −148点・98.33%区間 [−329, +30] で平均が負。半荘の強さは未測定（[#343](https://github.com/lisbun/lisjong/issues/343)、[仕様](single-open-genbutsu-candidate.md)） |
 | `KeitenCallPlacementAwareSpeedCallPolicy` | — (identity案 `placement-aware-speed-call-keiten-call-v1`) | **evaluated experimental candidate (development screen); INCONCLUSIVE-DEVELOPMENT; not promoted** | Championの終盤（残り山12枚以下）だけ、Passした鳴きで聴牌になれるなら鳴き（リーチ下は鳴いた後の打牌が共通現物の場合だけ）、副露手の打牌を聴牌維持へ絞る候補。役の有無は見ない。#375の同一局対比較は標本19件（下限20件）で頻度不足により終了。ユーザー承認による別計画の[#379](https://github.com/lisbun/lisjong/issues/379)（東1局6,000局、未使用seed）は標本149・平均 +398点・98.33%区間 [−434, +1,128] で区間が0を含んだ。半荘の強さは未測定（[#375](https://github.com/lisbun/lisjong/issues/375)、[仕様](keiten-call-candidate.md)） |
-| `RiichiResponsePlacementAwareSpeedCallPolicy` | — (identityはパラメータ値から生成、`placement-aware-speed-call-riichi-response-v1:…`) | **evaluated experimental candidate family (development screen); 東1局の1局収支はSUPPORTED-DEVELOPMENT、半荘はINCONCLUSIVE-DEVELOPMENT; not promoted** | Championの他家リーチ下・非聴牌・1向聴の打牌で、共通現物があってもdora枚数が閾値以上の門前手は押し、共通現物がなくdora枚数が閾値以下の手は古典的危険度最小へ降りる、パラメータ化した候補。探索空間v1は8候補。#377の東1局対比較で`push-dora-1 / fold-dora-1`を選別し、別seedの確認は平均 +261点・95%区間 [−18, +544]（標本1,062）で区間が0を含んだ（#377の判定はINCONCLUSIVE）。ユーザー承認による別計画の[#379](https://github.com/lisbun/lisjong/issues/379)（東1局6,000局、未使用seed、同じパラメータ）は標本5,167・平均 +210点・95%区間 [+93, +329] で下限が0を上回った。これは東1局・点数平坦・相手Champion 3席の1局収支だけの結果。半荘の開発比較[Arena #591](https://github.com/lisbun/lisjong-arena/issues/591)（engine AABB、K = 500 block・3,000半荘）は平均 +0.85 pt・95%区間 [−0.64, +2.35] で区間が0を含み、INCONCLUSIVE-DEVELOPMENT。Champion変更の根拠にしない（[#377](https://github.com/lisbun/lisjong/issues/377)、[仕様](riichi-response-candidate.md)） |
+| `RiichiResponsePlacementAwareSpeedCallPolicy` | — (identityはパラメータ値から生成、`placement-aware-speed-call-riichi-response-v1:…`) | **RR指定構成のみHeuristic Development。 東1局の1局収支はSUPPORTED-DEVELOPMENT、半荘はINCONCLUSIVE-DEVELOPMENT; not promoted** | Championの他家リーチ下・非聴牌・1向聴の打牌で、共通現物があってもdora枚数が閾値以上の門前手は押し、共通現物がなくdora枚数が閾値以下の手は古典的危険度最小へ降りる、パラメータ化した候補。探索空間v1は8候補。#377の東1局対比較で`push-dora-1 / fold-dora-1`を選別し、別seedの確認は平均 +261点・95%区間 [−18, +544]（標本1,062）で区間が0を含んだ（#377の判定はINCONCLUSIVE）。ユーザー承認による別計画の[#379](https://github.com/lisbun/lisjong/issues/379)（東1局6,000局、未使用seed、同じパラメータ）は標本5,167・平均 +210点・95%区間 [+93, +329] で下限が0を上回った。これは東1局・点数平坦・相手Champion 3席の1局収支だけの結果。半荘の開発比較[Arena #591](https://github.com/lisbun/lisjong-arena/issues/591)（engine AABB、K = 500 block・3,000半荘）は平均 +0.85 pt・95%区間 [−0.64, +2.35] で区間が0を含み、INCONCLUSIVE-DEVELOPMENT。Champion変更の根拠にしない（[#377](https://github.com/lisbun/lisjong/issues/377)、[仕様](riichi-response-candidate.md)） |
 | `RiichiResponseHandValuePlacementAwareSpeedCallPolicy` | — (identityはパラメータ値から生成、`placement-aware-speed-call-riichi-response-hand-value-v1:…`) | **evaluated experimental candidate family (development screen); 東1局の1局収支はNOT-SUPPORTED-DEVELOPMENT; not promoted** | 上の候補（dora版）と同じゲート・動作で、手の価値をdora枚数の代わりに役を含む打点推定（聴牌した場合のロン点、門前はリーチ込み、副露は役がなければ0、親は子換算）で測り、押し返しの閾値を門前と副露で分ける。探索空間v2は8候補。dora版との東1局対比較で`push-closed-5200 / push-open-none / fold-3900`を選別（平均 +27点）したが、別seed 6,000局の確認は標本2,300・平均 −71点・95%区間 [−248, +107] でNOT-SUPPORTED-DEVELOPMENT。dora版より良いという根拠はない（[#384](https://github.com/lisbun/lisjong/issues/384)、[仕様](riichi-response-hand-value-candidate.md)） |
 | `AllLastPlacementRiichiResponsePolicy` | — (identityはパラメータ値から生成、`riichi-response-all-last-placement-v1:…`) | **experimental candidate family (implemented; not evaluated); not promoted** | RR（`RiichiResponsePlacementAwareSpeedCallPolicy`の`push-dora-1 / push-wall-24 / fold-dora-1`）をexact parentとし、オーラス・他家リーチ下・非聴牌・1向聴の打牌で、公開scoreと#384の打点推定・代表的な放銃失点 L から「和了で着順が上がり、どのリーチ者への放銃でも着順が落ちない」なら押し、「和了しても着順が変わらず、いずれかのリーチ者への放銃で着順が落ちる」なら古典的危険度最小へ降りる。発動時はRRの条件を上書きし、発動しなければRRと同じ。探索空間v1は L ∈ {3,900, 8,000} × 規則 {押し, 降り, 両方} の6候補。発動頻度測定・半荘の分岐対比較は未実施（[#387](https://github.com/lisbun/lisjong/issues/387)、[仕様](all-last-placement-riichi-response-candidate.md)） |
 | `OneShantenDefensePlacementAwareSpeedCallPolicy` | — | **evaluated experimental candidate; inconclusive; not promoted** | Championの1向聴・現物なしFOLDを、古典的危険度score最小の打牌へ絞る候補（[#234](https://github.com/lisbun/lisjong/issues/234)、[記録](one-shanten-defense-candidate.md)）。Arena #436はINCONCLUSIVE。#236段階2の開発比較では放銃支出は減ったがD平均が負で、まとめた候補には含めない |
@@ -226,7 +221,7 @@ Implementation hypothesis: [lisjong #174](https://github.com/lisbun/lisjong/issu
 Promotion evidence: [Arena #270](https://github.com/lisbun/lisjong-arena/issues/270)  
 Champion governance: [lisjong-project #67](https://github.com/lisbun/lisjong-project/issues/67)
 
-## `PlacementAwareSpeedCallPolicy` — current Heuristic Champion
+## PlacementAwareSpeedCallPolicy adoption evidence
 
 [#199](https://github.com/lisbun/lisjong/issues/199) / PR #202（merge commit `2a9debebdbbe4d10841fa4371a6cf6bf19ce9de1`）で追加した、当時のcurrent Heuristic Champion `TargetedHonorReleaseTerminalProgressionPolicy` をexact parentとするcandidateである。オーラス点数状況modeは1局評価では発動しないため、#202の1局development screen（INCONCLUSIVE）はPolicy全体の評価とみなさない。
 
@@ -323,16 +318,16 @@ Arena experiment-local model / checkpoint
 != production Policy
 ```
 
-Current Learned Policy research は P8 の **data scale / data source** 軸まで進んでいる。
+旧P8のデータ規模・source研究の記録。
 
 ```text
 Arena #190  COMPLETE — same-source data-scale signal
 Arena #170  COMPLETE — bounded RiichiLab strong-bot corpus acquisition
 Arena #203  COMPLETE — player-safe reconstruction / supervision qualification
-Arena #211  CURRENT  — matched flat-BC RiichiLab source pilot
+Arena #211  COMPLETE — matched flat-BC RiichiLab source pilot
 ```
 
-この研究進捗は current strength baseline を変更しない。Arena #211 は `Arm Y`（exact retained `yakuhai-call` source）を引き続き明示的に固定しており、今回の strength baseline promotion はこの locked research source population を移行しない。stable AI semantics / production Policy へ昇格する場合は、Arena experiment-local ownership から `lisjong` stable contract への promotion boundary を別途明示する。
+Arena #211は当時の固定sourceと旧Arm Yの根拠を保持する。既存の研究契約は採用版の更新で変えない。
 
 Parent roadmap: [lisjong-project #45](https://github.com/lisbun/lisjong-project/issues/45)
 
@@ -343,7 +338,7 @@ Parent roadmap: [lisjong-project #45](https://github.com/lisbun/lisjong-project/
 | `yakuhai-call` predecessor / historical anchor | [lisjong #121 Gate 2 decision](https://github.com/lisbun/lisjong/issues/121#issuecomment-5471486662) |
 | `combined` predecessor baseline | [lisjong #121 historical promotion evidence](https://github.com/lisbun/lisjong/issues/121#issuecomment-5462935934) |
 | `extended-combined` not promoted | [lisjong #121 bounded Gate 1 decision](https://github.com/lisbun/lisjong/issues/121#issuecomment-5466162346) |
-| `PlacementAwareSpeedCallPolicy` current Heuristic Champion | [lisjong-arena #375](https://github.com/lisbun/lisjong-arena/issues/375) — `arena-heuristic-candidate-aabb-half-v1` CANDIDATE SUPERIOR (result identity `2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9b6c180e2`); [lisjong-project #80](https://github.com/lisbun/lisjong-project/issues/80) — family promotion governance |
+| `PlacementAwareSpeedCallPolicy` Heuristic Stable | [lisjong-arena #375](https://github.com/lisbun/lisjong-arena/issues/375) — `arena-heuristic-candidate-aabb-half-v1` CANDIDATE SUPERIOR (result identity `2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9b6c180e2`); [lisjong-project #80](https://github.com/lisbun/lisjong-project/issues/80) — family promotion governance |
 | `TargetedHonorReleaseTerminalProgressionPolicy` predecessor Heuristic Champion | [lisjong-arena #270](https://github.com/lisbun/lisjong-arena/issues/270) — independent confirmation CONFIRMED POSITIVE; [lisjong-project #67](https://github.com/lisbun/lisjong-project/issues/67) — family promotion governance |
 | `MechanismRiichiDefenseYakuhaiCallPolicy` predecessor Heuristic Champion | [lisjong-arena #217](https://github.com/lisbun/lisjong-arena/issues/217) — Gate 2 CONFIRMED POSITIVE; [lisjong-project #66](https://github.com/lisbun/lisjong-project/issues/66) — initial Heuristic Champion establishment; [lisjong-arena #219](https://github.com/lisbun/lisjong-arena/issues/219) — curated alias |
 | `OpenHandYakuAwareCallPolicy` | [Arena #196](https://github.com/lisbun/lisjong-arena/issues/196) — bounded strength inconclusive |
@@ -355,18 +350,6 @@ Historical measurement numbers belong in the corresponding Issue / immutable Are
 
 ## Status update workflow
 
-```text
-concrete stable Policy work
-    -> bounded lisjong Issue / implementation PR
+Heuristic・既存Learningの詳細はここに、新規Learningはlisjong-learningに、観測・棋力評価はArenaに置く。全体方針と重要な採用判断はProjectが管理する。
 
-experiment-local ML / diagnostic work
-    -> bounded lisjong-arena research Issue / artifact
-
-strength evaluation
-    -> bounded lisjong-arena Issue / Arena artifact / decision
-
-current interpretation changed
-    -> update this snapshot
-```
-
-Do not create a long-lived Policy-strength tracking Issue merely because a future candidate exists。Negative / inconclusive evidence remains historical evidence; it does not need to be copied into this document beyond the current role it establishes。
+AIはDevelopmentを指定・更新・切り戻しできる。理由・根拠・exact identity・未確認事項を既存Issue / PRと該当ownerの状態に記録し、未確認・不通過・判定不能を区別する。更新ごとの正式評価や承認は不要。Stable変更・稼働切替はユーザー判断。棋力に基づく採用には独立正式評価を用いる。

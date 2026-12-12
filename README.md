@@ -64,11 +64,13 @@ lisjong ecosystem全体のrepository責務、依存方向、長期ロードマ�
 - [kobalab 0004 tile-efficiency reference](docs/kobalab-0004-reference.md)
 - [kobalab 0004 profile / optimization / Belief paijia](docs/kobalab-0004-belief-paijia.md)
 - [lisjong architecture](docs/architecture.md)
-- [Rustへの段階移行（確定方針・現在地）](docs/rust-migration.md)
+- [Rustへの段階移行の履歴とnative必須範囲](docs/rust-migration.md)
 
-## Current research phase
+## 開発の分担
 
-### Learned Policy
+Heuristicと従来のAI契約・計算、既存Learning資産を維持します。新規Learningは [Project #74](https://github.com/lisbun/lisjong-project/issues/74) に沿ってlisjong-learningで開発します。通常打牌BCはMVPの第一候補で、接続方式は未決です。
+
+### 既存Learned Policyから得た知見
 
 Learned Policyは、hand-crafted Policyとは別世界のruntimeを作らず、既存の
 Policy contract / action semantics / execution / evaluationを再利用して研究します。
@@ -82,7 +84,7 @@ Behavior Cloningやsimple Offline Qの実験では、teacher agreementや学習�
 strengthを保証できないことが確認されています。特にOffline Qのfailure diagnosisでは、
 Qによるaction selectionがhand progressionを悪化させるmechanism-level evidenceが得られました。
 
-そのため、現在の研究方針は次です。
+旧研究の設計例です。以下のcurriculumは新規開発の固定順序ではありません。
 
 ```text
 strong existing AI / literature
@@ -148,14 +150,14 @@ estimatorのaccuracy / calibrationが改善しても、それだけでPolicy str
 
 | Repository | 主な責務 |
 | --- | --- |
-| `lisjong` | AI decision core、Policy / AI-side contract、action semantics、牌効率・belief・value / risk、canonical Learning（feature / dataset / teacher / training / artifact / inference） |
+| `lisjong` | Heuristic、既存AI契約・共通計算、既存Learning |
+| `lisjong-learning` | 新規Learningの構築・分析・説明 |
+| `lisjong-project` | 横断方針・採用判断 |
 | [`lisjong-engine`](https://github.com/lisbun/lisjong-engine) | 日本式立直麻雀のルール、状態遷移、合法手、round / hanchan progression |
 | [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) | external / local execution、objective observation、reusable source record、Policy strength evaluation |
 | [`lisjong-play`](https://github.com/lisbun/lisjong-play) | Human Play / GUI / presentation consumer |
 
-`lisjong` はstableなAI-side semanticsとcanonical Learning capabilityを所有します。
-feature・dataset・teacher / label・training objective・artifact・inferenceの意味はlisjong、
-source生成・客観的観測・正式な棋力評価はArenaの責務です（project ADR 0008）。
+学習・推論の意味は各AI owner、対局実行・観測・棋力比較はArenaが担当します（[Project #75](https://github.com/lisbun/lisjong-project/issues/75)）。
 Arenaのhistorical Learning実装はreferenceとして保持し、lisjongからruntime依存を作りません。
 実験の成功を、そのままproduction / stable contractへ昇格させません。
 
@@ -220,7 +222,7 @@ artifact / evaluation policyです。
 - resultを見てseedやthresholdを都合よく追加しない
 - large model / large data / native backend / cloud scaleはmeasured need後に導入する
 - 高頻度のsmall loopはLLMに依存させず、LLM / coding agentは低頻度のresearch decisionに利用できる形を優先する
-- Rust等のnative backendは、profilingで対象を特定した計算の試作・学習としては許容する。本採用（default化）は、既存Python実装との同値性と、変換込みの実測効果・導入保守負担で判断する（[#213の試作記録](docs/rust-backend-prototype.md)）
+- 既存native必須範囲は維持し、新たな高速化はprofiling・合意・同値性と配布の検証に基づきます。
 
 ## Development environment
 

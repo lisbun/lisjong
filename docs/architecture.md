@@ -2,11 +2,11 @@
 
 ## 目的
 
-`lisjong` は、日本式立直麻雀AIの **decision core** と、Heuristic / Learnedを問わない **canonical Learning / Learned Policy capability** を所有するrepositoryである。
+`lisjong` はHeuristicのdecision core、既存のAI契約・共通計算、既存Learning資産を所有する。新規Learningの構築・学習・推論・解析・説明は `lisjong-learning` が担当する。以下のLearning仕様は本repo内の既存経路に限定し、新規MVPの接続・モデル・語彙を拘束しない。
 
 外部環境のprotocolや型をPolicyから分離し、各seatが判断時点で観測可能な情報だけをPolicy / learned inferenceへ渡すことを最優先の境界とする。
 
-lisjong ecosystem全体のrepository責務と依存方向は、[`lisjong-project` のArchitecture](https://github.com/lisbun/lisjong-project/blob/main/docs/architecture.md)とADR 0008をproject-wideな正本とする。
+lisjong ecosystem全体のrepository責務と依存方向は、[`lisjong-project` のArchitecture](https://github.com/lisbun/lisjong-project/blob/main/docs/architecture.md)と[Project #75](https://github.com/lisbun/lisjong-project/issues/75)・ADR 0012（ADR 0008の維持部分を含む）をproject-wideな正本とする。
 
 本書は、その横断境界の内側にある`lisjong`固有の次を正本とする。
 
@@ -28,7 +28,7 @@ historicalなArena Learning implementationやartifactはhistorical provenanceを
 ## Source of truth
 
 ```text
-lisjong-project/docs/architecture.md + ADR 0008
+lisjong-project/docs/architecture.md + ADR 0012 (retained boundaries from ADR 0008)
     project-wide repository responsibility
     dependency direction
     Learning ownership / migration boundary
@@ -63,7 +63,7 @@ Policyの公開契約は[Policy契約](policy-contract.md)、Policy入力の許�
 
 ```text
 lisjong
-    = how the AI is built
+    = Heuristic and existing Learning assets
       semantics / feature / dataset / teacher
       training / artifact / inference / Policy
 
@@ -74,7 +74,7 @@ lisjong-arena Evaluation
     = how candidates are compared reproducibly
 ```
 
-Learningは`lisjong`内でtrainingとinferenceを一続きのcanonical capabilityとして所有する。Arenaで成立したhistorical implementationはrequirements / failure modes / provenance disciplineのreferenceとして利用できるが、同等のcanonical semanticsを両repoで独立維持しない。
+学習と推論の意味は各AI ownerが一貫して管理する。既存のArena実装は参照・固定契約用。AIからArenaへの実行時依存・循環依存を作らない。
 
 ```text
 historical Arena feature / dataset / checkpoint identity
@@ -87,10 +87,7 @@ bulk code movementは行わず、concrete use caseごとに必要なcapability�
 
 ## Implementation language direction
 
-2026-10-03に、対局・判断基盤をRustへ段階移行し、学習・分析はPythonを継続する方針を
-ユーザー承認で確定した。横断作業は[lisjong-project #87](https://github.com/lisbun/lisjong-project/issues/87)、
-lisjong側の移行原則と現在地は[Rustへの段階移行](rust-migration.md)を正本とする。
-これは到達目標であり、現時点のPython Policyやnative backendのPython bindingを即時廃止するものではない。
+[Project #87](https://github.com/lisbun/lisjong-project/issues/87)の全面移行は終了。[既存native必須範囲](rust-migration.md)の配布・同値性・回帰を維持する。PythonのPolicyやbindingは継続する。
 ルール・game state transitionはengine、external executionはArenaというownerを維持する。
 
 ## Decision architecture
@@ -566,7 +563,7 @@ historical / already-locked Arena Learning implementationは残せるが、新�
 
 # Learned Policy / learned estimator boundary
 
-Learned Policyはhand-crafted Policyと同じ`PolicyInput` / `InternalAction` / action vocabulary / execution boundaryをreuseし、Learning capability自体を`lisjong`が所有する。
+本repoの既存Learned Policyはhand-crafted Policyと同じ`PolicyInput` / `InternalAction` / action vocabulary / execution boundaryを再利用する。
 
 ```text
 player-safe source record
@@ -742,11 +739,11 @@ privileged ground truthをoffline label / validationへ利用する場合も、o
 - omniscient stateを使うonline Policy
 - project-wide canonical GameRecord / replay format
 - 3人麻雀対応
-- 承認された[Rust段階移行](rust-migration.md)の範囲外での、profiling evidenceなしのnative rewrite
+- profilingと合意のない新たなnative高速化
 - Arena historical Learning codeの一括移動 / 一括削除
 - long-term training / rollout hosting ownerの先行固定
 
-一方、feature / dataset / teacher / training / model artifact / Learned Policy / learned estimatorは、concrete use caseから必要になった範囲で`lisjong`のcanonical Learning capabilityとして実装する。
+新規Learningの実装先は[Project #75](https://github.com/lisbun/lisjong-project/issues/75)に従う。既存資産の一括移管はしない。
 
 ---
 

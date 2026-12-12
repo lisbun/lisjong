@@ -1,6 +1,6 @@
-# Rustへの段階移行
+# Rust移行の到達範囲と旧計画
 
-決定日: 2026-10-03。ユーザー承認済み。
+**全面移行は終了**（Project #87 closed / not planned）。向聴・候補一括評価・R5のnative必須と対応wheel、明示的失敗、仕様による回帰検証を維持する。Python非依存化の達成を意味しない。以下は2026-10-03の判断と当時の段階計画。
 横断作業の正本: [lisjong-project #87](https://github.com/lisbun/lisjong-project/issues/87)。
 最初の実装: [lisjong #240](https://github.com/lisbun/lisjong/issues/240)。
 
@@ -9,9 +9,9 @@ Python重複計算backendの廃止範囲・consumer・配布前提・切替順�
 #332/#333は完了済み。#337の[R5仕様検証](r5-spec-verification.md)を追加し、
 #338でartifact供給（`_shanten_table`）と共有helper（`_shanten_common`）を
 Python計算本体から分離した。
-Rust必須化とArena採用は配布・互換性の前提が揃ってから別Issueで行う。
+Rust必須化は#346–347、Arenaの採用は#531で完了。新しい版の検証には同revisionのwheel・必要なgateを用いる。
 
-## 到達目標
+## 旧計画の到達目標（以下は履歴）
 
 対局・判断の基盤はRustに集約し、学習・統計分析・実験はPythonを継続する。
 本番の対局処理とPolicy判断がPythonなしで完結する構成を目指す。
