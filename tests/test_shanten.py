@@ -866,6 +866,22 @@ class RestrictedStandardShantenTest(unittest.TestCase):
         self.assertEqual(calculate_restricted_standard_shanten(tiles, _SIMPLES), 3)
         self.assertEqual(calculate_restricted_standard_shanten(tiles, frozenset()), 13)
 
+    def test_needed_tiles_are_not_checked_against_the_usable_types(self) -> None:
+        # 3mを使えなくても、12mは3m待ちの塔子として数える。既存の数値を固定する。
+        without_3m = _ALL_TILE_TYPES - {TileType(TileCategory.MANZU, 3)}
+        self.assertEqual(
+            calculate_restricted_standard_shanten(
+                hand("12m234567p234s55s"), without_3m
+            ),
+            0,
+        )
+
+    def test_a_fifth_copy_is_never_needed(self) -> None:
+        # 1mを4枚使い切った単騎は聴牌にならない。
+        self.assertEqual(
+            calculate_restricted_standard_shanten(hand("1111m"), _ALL_TILE_TYPES), 1
+        )
+
     def test_red_five_is_the_same_tile_type(self) -> None:
         for notation in ("340m567p234s6788s", "345m067p234s6788s"):
             with self.subTest(notation=notation):

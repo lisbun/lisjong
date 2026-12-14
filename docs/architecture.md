@@ -312,7 +312,7 @@ Policy入力の具体field / canonicalization / invariantsは[Policy入力の最
 - package-internal optimized pathを追加しても新しいshanten semanticsを作らない
 - lookup / native / cache等のbackend optimizationで結果semanticを変えない
 - fail closedなinput validationを維持する
-- package rootの公開入口は`calculate_shanten()`と`calculate_restricted_standard_shanten()`の2つとする。後者（Issue #400）は、使える牌種だけで通常形の和了形を目指す構造距離であり、七対子・国士・残枚数・役・合法な和了を評価しない。`lisjong-learning`等の外部consumerはこの入口を使い、計算を複製しない。詳細はdocstringを正本とする
+- package rootの公開入口は`calculate_shanten()`と`calculate_restricted_standard_shanten()`の2つとする。後者（Issue #400）は、手牌の使える牌種だけを残して通常形の和了形を目指す構造距離であり、七対子・国士・残枚数・役・合法な和了を評価しない。`lisjong-learning`等の外部consumerはこの入口を使い、計算を複製しない。詳細はdocstringを正本とする
 - count-native hot pathやpackage-internal predicateは一般public APIへ自動昇格させない
 
 具体的backend / lookup artifactはimplementation detailとして扱う。
