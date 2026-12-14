@@ -16,6 +16,7 @@ from test_placement_aware_speed_call_policy import (
     _tile,
 )
 
+from lisjong.hand_evaluation.scoring import evaluate_win
 from lisjong.policies.all_last_placement_riichi_response import (
     RIICHI_RESPONSE_PARENT_PARAMETERS,
 )
@@ -203,6 +204,17 @@ class YakuTenpaiCallTest(unittest.TestCase):
         self.unchanged(
             replace(after, input=replace(after.input, players=tuple(players)))
         )
+
+    def test_score_once_per_live_wait_on_each_side_of_the_call(self):
+        d = offer()
+        with patch(
+            "lisjong.policies.yaku_tenpai_call_rr.evaluate_win", wraps=evaluate_win
+        ) as score:
+            self.assertEqual(self.ai.choose_action(d), CHI)
+            self.assertEqual(score.call_count, 2)
+            score.reset_mock()
+            self.assertEqual(self.ai.choose_action(applied(d)).tile, _tile("9m"))
+            self.assertEqual(score.call_count, 2)
 
     def test_does_not_score_unrelated_pass_or_forced_play(self):
         d = offer()
