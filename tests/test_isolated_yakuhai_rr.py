@@ -2,6 +2,7 @@
 
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
 from test_placement_aware_speed_call_policy import (
     PASS,
@@ -118,6 +119,15 @@ class IsolatedYakuhaiTest(unittest.TestCase):
                     ),
                     choice.action,
                 )
+
+    def test_replacement_does_not_repeat_parent_search(self):
+        with patch(
+            "lisjong.policies.targeted_honor_release_terminal_progression."
+            "_evaluate_completion_masses",
+            wraps=_evaluate_completion_masses,
+        ) as search:
+            self.assertEqual(self.ai.choose_action(turn()).tile, _tile("3z"))
+            search.assert_called_once()
 
     def test_east_south_round_only_and_seat_only(self):
         for d in (
