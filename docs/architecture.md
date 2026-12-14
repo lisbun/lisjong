@@ -312,6 +312,7 @@ Policy入力の具体field / canonicalization / invariantsは[Policy入力の最
 - package-internal optimized pathを追加しても新しいshanten semanticsを作らない
 - lookup / native / cache等のbackend optimizationで結果semanticを変えない
 - fail closedなinput validationを維持する
+- package rootの公開入口は`calculate_shanten()`と`calculate_restricted_standard_shanten()`の2つとする。後者（Issue #400）は、使える牌種だけで通常形の和了形を目指す構造距離であり、七対子・国士・残枚数・役・合法な和了を評価しない。`lisjong-learning`等の外部consumerはこの入口を使い、計算を複製しない。詳細はdocstringを正本とする
 - count-native hot pathやpackage-internal predicateは一般public APIへ自動昇格させない
 
 具体的backend / lookup artifactはimplementation detailとして扱う。
@@ -322,7 +323,7 @@ native backend（Issue #213、`native/`）はnumeric shanten core・打牌候補
 `lisjong.hand_evaluation.shanten`のimport時に`ShantenBackendError`でfail closedする。
 native拡張は別distribution（`lisjong-native`）のままでroot packageの依存には含めず、同じrevisionの
 wheelを導入する。`lisjong`・`hand_evaluation` package・`scoring`・artifact供給module・offline generatorは
-native拡張なしでimportできる（`calculate_shanten`は遅延公開）。Policyはnative表現へ依存しない。
+native拡張なしでimportできる（向聴計算の公開入口は遅延公開）。Policyはnative表現へ依存しない。
 経緯は[Rust backend試作記録](rust-backend-prototype.md)と[Python計算backendの段階的廃止](python-compute-backend-retirement.md)を参照する。
 
 役・符・点数計算（Issue #263、`lisjong.hand_evaluation.scoring`）は、仮定の完成手＋明示的な和了contextを
