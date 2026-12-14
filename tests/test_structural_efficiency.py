@@ -846,6 +846,7 @@ class CrossPolicyPrivateImportTest(unittest.TestCase):
             "terminal_shanten_progression_mechanism_riichi_defense.py",
             "two_step_ukeire.py",
             "value_aware_two_step_ukeire.py",
+            "yaku_tenpai_call_rr.py",
         }
         observed = {
             name
