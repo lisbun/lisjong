@@ -36,6 +36,9 @@ private backendを公開するものでもない。numeric shantenのstandard / 
 同じsemantic coreで求める。package-internalのstructural completion / tenpai
 predicateもこのmoduleが所有し、special-hand計算は同じhelperを共有する。
 
+Tile入口にはもう1つ、使える牌種を限定した通常形だけの距離を返す
+`calculate_restricted_standard_shanten()`がある（Issue #400で公開）。
+
 34牌種countはprivateな内部表現であり、一般公開APIにはしない。
 """
 
@@ -196,14 +199,46 @@ def calculate_restricted_standard_shanten(
 ) -> int:
     """`usable_tile_types`以外の牌を面子・塔子・雀頭に使えない牌として扱う通常形向聴数。
 
-    lisjong内部のpackage-internal contractであり、package rootの`__all__`へは
-    追加しない。副露後に特定の役route（タンヤオ・混一色等）だけで和了形を
-    目指す場合の距離を表す。使えない牌は手牌枠を占めるだけの浮き牌として扱い、
-    確定面子数は`calculate_shanten()`と同じく純手牌枚数全体から判断する。
-    七対子・国士無双は評価しない。
+    `lisjong.hand_evaluation`から公開する入口である（Issue #400）。特定の牌種
+    だけ（タンヤオなら2〜8の数牌）で通常形の和了形を目指す場合の構造距離を表す。
 
-    全牌種がusableの場合は`calculate_shanten()`の通常形向聴数と一致する。
-    入力validationは`calculate_shanten()`と同じである。
+    返り値は`calculate_shanten()`と同じ尺度のintで、手牌のうち使える牌だけを残して
+    通常形の和了形にするのに足りない牌の枚数から1を引いた値である（和了形が-1、
+    聴牌が0、一向聴が1）。使える牌を減らしても値は小さくならず、全牌種がusableなら
+    通常形だけの向聴数に一致する。13枚すべてが使えない場合は13になり、通常の向聴数の
+    上限8を超え得る。
+
+    限定するのは手牌の牌だけであり、足りない牌が`usable_tile_types`に含まれるかは
+    検査しない。2〜8の数牌、色単位（字牌の有無を問わない）、全牌種では、「使える牌
+    だけの和了形」までの距離になる。それ以外では小さすぎる値になり得る（例：3mだけを
+    使えない牌にしても、12mは塔子と数える）。
+
+    使えない牌は、面子・塔子・雀頭だけでなく、それらの1枚目にもならない。手牌の
+    枠を占めるだけである。確定面子数は`calculate_shanten()`と同じく、使えない牌を含む
+    純手牌枚数全体から判断する（13 / 14枚なら0面子）。副露・槓で確定した面子の
+    牌は渡さない。その面子が限定した牌種や役の条件を満たすかは判定しないため、
+    必要なら呼び出し側が確認する。
+
+    次は評価しない。0や-1を、役の成立や合法な和了の保証として使わないこと。
+
+    - 七対子・国士無双（13 / 14枚でも通常形だけを見る）
+    - 待ち牌や必要牌の残枚数（同じ牌種の5枚目を使わないことだけは、手牌の使える牌の
+      枚数から考慮する）
+    - 役、符、フリテン、和了の合法性
+
+    Args:
+        tiles: 純手牌。赤5と通常5は同じ牌種として扱う。
+        usable_tile_types: 使える牌種。`tile.tile_type in usable_tile_types`で
+            判定するため、`frozenset`等の繰り返し参照できる集まりを渡す。空なら
+            全牌を使えない牌として扱う。要素の型と値は検証せず、1回しか走査
+            できないiteratorを渡した誤りも検出しない。
+
+    Raises:
+        TypeError: `tiles`がiterableでない、または`Tile`以外を含む場合。
+            `usable_tile_types`が`in`を使えない場合。
+        ValueError: 純手牌枚数が有効な集合に含まれない場合、または赤5と通常5を
+            合算した基礎牌種が5枚以上ある場合。どちらも使えない牌を含む`tiles`
+            全体で検証する。
     """
     snapshot = _snapshot_tiles(tiles)
     if len(snapshot) not in _VALID_CONCEALED_TILE_COUNTS:

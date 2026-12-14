@@ -14,6 +14,7 @@ from lisjong.hand_evaluation import (
     _shanten_common,
     _shanten_frontier,
     _shanten_table,
+    calculate_restricted_standard_shanten,
     calculate_shanten,
 )
 from lisjong.hand_evaluation.shanten import calculate_shanten_from_canonical_counts
@@ -776,11 +777,149 @@ class ArtifactSupplySeparationTest(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), "ok")
 
 
+_ALL_TILE_TYPES = frozenset(
+    TileType(category, rank)
+    for category in TileCategory
+    for rank in range(1, 8 if category is TileCategory.HONOR else 10)
+)
+_SIMPLES = frozenset(
+    tile_type
+    for tile_type in _ALL_TILE_TYPES
+    if tile_type.category is not TileCategory.HONOR and 2 <= tile_type.rank <= 8
+)
+
+
+class RestrictedStandardShantenTest(unittest.TestCase):
+    """Issue #400: 使える牌種を限定した通常形向聴数の公開契約を固定する。"""
+
+    def test_hand_worked_tanyao_distances(self) -> None:
+        # 期待値は手計算：4面子 + 雀頭に足りない、使える牌の枚数 - 1。
+        cases = (
+            ("234567m234p55678s", -1),  # 4面子 + 雀頭
+            ("234567m234p5678s", 0),  # 4面子 + 単騎
+            ("234567m234p5567s", 0),  # 3面子 + 両面 + 雀頭
+            ("234567m348p3466s", 1),  # 2面子 + 塔子2 + 雀頭
+            ("123567m234p6788s", 1),  # 123mは23mの塔子になる
+            ("234567m234p67s11z", 2),  # 1z雀頭は使えない：塔子に1枚、雀頭に2枚
+            ("19m19p19s1234567z", 13),  # 使える牌がない：14枚すべて不足
+        )
+        for notation, expected in cases:
+            with self.subTest(notation=notation):
+                self.assertEqual(
+                    calculate_restricted_standard_shanten(hand(notation), _SIMPLES),
+                    expected,
+                )
+
+    def test_all_tile_types_give_the_standard_form_only(self) -> None:
+        rng = random.Random(400)
+        ordered = sorted(
+            _ALL_TILE_TYPES, key=lambda value: (value.category.name, value.rank)
+        )
+        deck = [tile_type for tile_type in ordered for _ in range(4)]
+        # 11枚以下では`calculate_shanten()`も通常形だけなので直接一致する。
+        for size in (1, 2, 4, 5, 7, 8, 10, 11):
+            for _ in range(50):
+                tiles = [Tile(value) for value in rng.sample(deck, size)]
+                self.assertEqual(
+                    calculate_restricted_standard_shanten(tiles, _ALL_TILE_TYPES),
+                    calculate_shanten(tiles),
+                )
+        # 13 / 14枚では、七対子・国士無双を加えた最小値が`calculate_shanten()`になる。
+        for size in (13, 14):
+            for _ in range(200):
+                tiles = [Tile(value) for value in rng.sample(deck, size)]
+                standard = calculate_restricted_standard_shanten(tiles, _ALL_TILE_TYPES)
+                counts = [0] * 34
+                for tile in tiles:
+                    counts[tile_type_index(tile.tile_type)] += 1
+                self.assertEqual(
+                    calculate_shanten(tiles),
+                    min(
+                        standard,
+                        _shanten_common.calculate_seven_pairs_shanten(counts),
+                        _shanten_common.calculate_thirteen_orphans_shanten(counts),
+                    ),
+                )
+                self.assertGreaterEqual(
+                    calculate_restricted_standard_shanten(tiles, _SIMPLES), standard
+                )
+
+    def test_special_hands_are_not_evaluated(self) -> None:
+        for notation, standard in (
+            ("2288m3377p4488s6s", 3),  # 七対子聴牌。通常形は対子5つだけ
+            ("19m19p19s1234567z", 8),  # 国士無双聴牌
+        ):
+            with self.subTest(notation=notation):
+                tiles = hand(notation)
+                self.assertEqual(calculate_shanten(tiles), 0)
+                self.assertEqual(
+                    calculate_restricted_standard_shanten(tiles, _ALL_TILE_TYPES),
+                    standard,
+                )
+
+    def test_unusable_tiles_still_count_toward_the_hand_size(self) -> None:
+        # 使えない3枚を除いた10枚だけなら、確定面子1の単騎聴牌で0になる。
+        # 13枚全体で確定面子0と判断するため、1面子と雀頭の1枚が足りず3になる。
+        usable = hand("234567m234p5s")
+        self.assertEqual(calculate_restricted_standard_shanten(usable, _SIMPLES), 0)
+        tiles = usable + hand("19m1z")
+        self.assertEqual(calculate_restricted_standard_shanten(tiles, _SIMPLES), 3)
+        self.assertEqual(calculate_restricted_standard_shanten(tiles, frozenset()), 13)
+
+    def test_needed_tiles_are_not_checked_against_the_usable_types(self) -> None:
+        # 3mを使えなくても、12mは3m待ちの塔子として数える。既存の数値を固定する。
+        without_3m = _ALL_TILE_TYPES - {TileType(TileCategory.MANZU, 3)}
+        self.assertEqual(
+            calculate_restricted_standard_shanten(
+                hand("12m234567p234s55s"), without_3m
+            ),
+            0,
+        )
+
+    def test_a_fifth_copy_is_never_needed(self) -> None:
+        # 1mを4枚使い切った単騎は聴牌にならない。
+        self.assertEqual(
+            calculate_restricted_standard_shanten(hand("1111m"), _ALL_TILE_TYPES), 1
+        )
+
+    def test_red_five_is_the_same_tile_type(self) -> None:
+        for notation in ("340m567p234s6788s", "345m067p234s6788s"):
+            with self.subTest(notation=notation):
+                self.assertEqual(
+                    calculate_restricted_standard_shanten(hand(notation), _SIMPLES), 0
+                )
+
+    def test_input_is_validated_including_unusable_tiles(self) -> None:
+        for size in (0, 3, 6, 9, 12, 15):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                calculate_restricted_standard_shanten(
+                    hand("123456789m123456p")[:size], _SIMPLES
+                )
+        # 5枚目の1zは使えない牌でも不正入力である。赤5は通常5と合算する。
+        for notation in ("23456788m11111z", "55550m23456788p"):
+            with self.subTest(notation=notation), self.assertRaises(ValueError):
+                calculate_restricted_standard_shanten(hand(notation), _SIMPLES)
+        for tiles in (None, ["1m"]):
+            with self.subTest(tiles=tiles), self.assertRaises(TypeError):
+                calculate_restricted_standard_shanten(tiles, _SIMPLES)
+
+    def test_accepts_a_one_shot_iterable_in_any_order(self) -> None:
+        tiles = hand("234567m234p5567s")
+        self.assertEqual(
+            calculate_restricted_standard_shanten(iter(tiles[::-1]), _SIMPLES), 0
+        )
+
+
 class PublicSurfaceTest(unittest.TestCase):
     def test_package_exports_only_the_public_contract(self) -> None:
         import lisjong.hand_evaluation as hand_evaluation
 
-        self.assertEqual(hand_evaluation.__all__, ["calculate_shanten"])
+        self.assertEqual(
+            hand_evaluation.__all__,
+            ["calculate_restricted_standard_shanten", "calculate_shanten"],
+        )
+        for name in hand_evaluation.__all__:
+            self.assertIs(getattr(hand_evaluation, name), getattr(shanten_module, name))
 
     def test_count_native_hot_path_is_not_a_top_level_public_api(self) -> None:
         # Issue #113のcount-native pathはpackage-internal contractであり、

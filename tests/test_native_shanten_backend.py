@@ -143,6 +143,8 @@ class BackendSelectionTest(unittest.TestCase):
             for statement in (
                 "import lisjong.hand_evaluation.shanten",
                 "from lisjong.hand_evaluation import calculate_shanten",
+                "from lisjong.hand_evaluation import "
+                "calculate_restricted_standard_shanten",
                 "import lisjong.policies",
             ):
                 with self.subTest(backend=backend, statement=statement):
