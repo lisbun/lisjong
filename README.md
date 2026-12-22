@@ -25,7 +25,7 @@ RiichiEnv / RiichiLabへ安全に接続
 RiichiEnv / RiichiLabへのexternal execution / observationは
 [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) がcanonical ownerです。
 
-ここではHeuristicを強化し、既存のAI契約とLearning資産を保守します。新規Learningは `lisjong-learning` で独立に進めます。既存のHandBelief等の推定研究については、推定の精度、解析の有用性、実際の判断への寄与を分けて検証します。
+純粋Heuristicの積極的な単体強化を原則終了し、ここでは比較・Hybridに使う既存方策と計算部品、既存のAI契約とLearning資産を保守します。新規Learningは `lisjong-learning` で独立に進めます。既存のHandBelief等の推定研究については、推定の精度、解析の有用性、実際の判断への寄与を分けて検証します。
 
 総合strengthのNorth Starはfixed-protocolの半荘performanceとしつつ、
 日常のcandidate iterationでは、より安いdiagnostic / round-level evidenceを先に使って
@@ -58,7 +58,7 @@ lisjong ecosystem全体のrepository責務、依存方向、長期ロードマ�
 
 ## 開発の分担
 
-Heuristicと従来のAI契約・計算、既存Learning資産を維持します。新規Learningは [Project #74](https://github.com/lisbun/lisjong-project/issues/74) に沿ってlisjong-learningで開発します。通常打牌BCはMVPの第一候補で、接続方式は未決です。
+Heuristicと従来のAI契約・計算、既存Learning資産を維持します。新規Learningは [Project #74](https://github.com/lisbun/lisjong-project/issues/74) に沿ってlisjong-learningで開発します。Learning・Hybridの投資順序は[Project #155](https://github.com/lisbun/lisjong-project/issues/155)を参照してください。
 
 ### 既存Learned Policyから得た知見
 

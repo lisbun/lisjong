@@ -2,6 +2,8 @@
 
 ## Heuristicと既存AI資産
 
+[Project #84](https://github.com/lisbun/lisjong-project/issues/84)に従い、純粋Heuristic単体の積極的な棋力強化は原則終了。保守、再現性、共通計算、具体的なHybrid・解析用途を対象とする。旧候補の証拠と版を保存し、全候補の最新環境への追従は求めない。
+
 Heuristicの判断・探索、既存のAI側契約、共通計算、既存Learning（L2a・#285等）のowner。新規Learningはlisjong-learning。移管を前提にしない。詳細は[Architecture](docs/architecture.md)と[Policy状態](docs/policy-status.md)。外部実行・観測・棋力評価はArena、ルール・状態遷移はengineに置く。
 native必須と対応wheelの検証を維持し、全面Rust化は終了。移植と戦術変更を分けて同値性・境界・配布を検証し、速度・棋力の主張は実測に限る。
 
