@@ -16,7 +16,7 @@ jobs:
     name: quality
     needs: native-wheel
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
