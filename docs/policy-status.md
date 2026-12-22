@@ -19,7 +19,7 @@ bounded GitHub Issue / PR
 
 本書は historical evaluation log ではない。過去 run の数値や全経緯を複製せず、現在の役割と代表的 evidence だけを保持する。Policy strength comparison の規律は Arena-owned の [Policy strength evaluation policy](https://github.com/lisbun/lisjong-arena/blob/main/docs/policy-strength-evaluation.md) を正本とする。
 
-Snapshot date: **2026-12-12 JST**
+Snapshot date: **2026-12-22 JST**
 
 ## Current strength baseline
 
@@ -47,7 +47,7 @@ result identity         2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9
 
 `targeted-honor-release-terminal-progression` は predecessor Heuristic Champion / historical comparator として残す（Arena #270 / project #67 evidenceは変更しない）。`mechanism-riichi-defense` はさらに前の predecessor Heuristic Champion / historical strength baseline、`yakuhai-call` はさらに前の predecessor / historical anchor として、明示的にlockされたresearch-source roleを維持する。
 
-歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。[Project #83](https://github.com/lisbun/lisjong-project/issues/83)の必要なgateを実施する。
+歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。正式評価を始める条件は[engine移行方針](https://github.com/lisbun/lisjong-project/blob/main/docs/engine-evaluation-transition.md)に従う（[Project #83](https://github.com/lisbun/lisjong-project/issues/83)から移管）。現在、予定している棋力の正式半荘評価はない（#285の凍結済みformal testは別の研究で、実行時期は未決）。
 
 ## Heuristic Development — RR
 
@@ -55,9 +55,19 @@ result identity         2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9
 
 [Arena #591](https://github.com/lisbun/lisjong-arena/issues/591#issuecomment-6898904723)の評価版は `e7156eeb9ec609fc0a57aba427bc5fb95f4f21b5`。500 blocks / 3,000半荘、+0.854 pt、95% [−0.645, +2.352]。**INCONCLUSIVE-DEVELOPMENT**。別revisionの同一性、半荘優越・非劣性は未確認。#387の実装・測定pinとは区別し、6候補は未評価。RR単体の正式評価を前提にせず、対RR改善を対Stable改善に読み替えない。
 
+RRを親とする候補は、どれもDevelopmentに指定していない。
+
+| 候補 | 状態 |
+| --- | --- |
+| [#387](https://github.com/lisbun/lisjong/issues/387) オーラスの着順変化による押し引き（6候補） | 実装済み。発動頻度・半荘の評価は未実施 |
+| [#402](https://github.com/lisbun/lisjong/issues/402) 有役即聴牌の初副露 | 開発評価（[Arena #645](https://github.com/lisbun/lisjong-arena/issues/645#issuecomment-7827368487)）はREVIEW-COST（優劣は未判定）。その後、ユーザー判断で不採用・追加評価なし |
+| [#403](https://github.com/lisbun/lisjong/issues/403) 序盤の孤立役牌と客風の最終同点 | 実装済み。対局評価は未実施・未承認 |
+
+RiichiLabの固定配備と実行revisionは[Arena #641](https://github.com/lisbun/lisjong-arena/issues/641)を正本とする。Daily Ratingの測定値によって、Stableの採否や実行の承認は変わらない（[Project #84](https://github.com/lisbun/lisjong-project/issues/84)）。
+
 ## Learning Stable — exact L2a (M1+R1)
 
-新規Learningはlisjong-learningが詳細を管理する。Learning Developmentは未指定。既存の採用記録とbindingは以下に残す。
+新規Learningはlisjong-learningが詳細を管理する。Learning Developmentは未指定。門前手組みのM2は[S3](https://github.com/lisbun/lisjong-learning/issues/29)を終えた研究候補で、Developmentではない。既存の採用記録とbindingは以下に残す。
 
 The exact L2a M1+R1 composite is the **initial Learning Stable**
 ([project #127](https://github.com/lisbun/lisjong-project/issues/127)).
@@ -130,17 +140,19 @@ can therefore still differ from the evaluation host in near-tie decisions.
 | `CheapFarGuardOpenHandYakuAwareCallPolicy` | — | **evaluated experimental candidate; inconclusive; not promoted** | selected cheap+far Chi/Pon のみ Pass へ置換 |
 | `TerminalShantenProgressionMechanismRiichiDefensePolicy` | — | **evaluated experimental candidate; inconclusive; not promoted** | exact `mechanism-riichi-defense` parentの all-zero completion branch だけを expected terminal shanten 最小化へ置換 |
 | `TargetedHonorReleaseTerminalProgressionPolicy` | `targeted-honor-release-terminal-progression` | **predecessor Heuristic Champion / historical comparator** | far closed PUSH / all-zeroのtargeted honor-release conflictだけをexact R5で再判定。Arena #270でexact incumbentにCONFIRMED POSITIVE、project #67で昇格したが、Arena #375 / project #80で後継へ交代 |
-| `HandValueTradeoffTargetedHonorReleasePolicy` | — | **experimental candidate; evaluation pending** | predecessor Heuristic Champion `TargetedHonorReleaseTerminalProgressionPolicy` のconfirmed `R5_HONOR_ONLY_SWITCH`を保持し、それ以外のordinary discardへ#175 HandValue v2を合成 |
+| `HandValueTradeoffTargetedHonorReleasePolicy` | — | **evaluated experimental candidate; inconclusive; not promoted** | predecessor Heuristic Champion `TargetedHonorReleaseTerminalProgressionPolicy` のconfirmed `R5_HONOR_ONLY_SWITCH`を保持し、それ以外のordinary discardへ#175 HandValue v2を合成。[Arena #297](https://github.com/lisbun/lisjong-arena/issues/297#issuecomment-5748569142)の1局評価（100 seed・400局）は平均 −20.0点・95%区間 [−47.8, +7.8] でINCONCLUSIVE（仕様[#175](https://github.com/lisbun/lisjong/issues/175)、実装[#182](https://github.com/lisbun/lisjong/issues/182)） |
 | `PlacementAwareSpeedCallPolicy` | `placement-aware-speed-call` | **Heuristic Stable（採用時identity）** | `TargetedHonorReleaseTerminalProgressionPolicy`をexact parentとし、Tanyao / Honitsu route確定型のスピード鳴き、役のない副露手のroute保持打牌、オーラス点数状況mode（トップ目SPEED / 大差ラス目VALUE）を追加（[#199](https://github.com/lisbun/lisjong/issues/199)）。Arena #375の`arena-heuristic-candidate-aabb-half-v1`でexact incumbentに対しCANDIDATE SUPERIOR、project #80で昇格 |
 | `PlacementAwareSpeedCallKobalab0004DiscardPolicy` | — | **experimental candidate; evaluation pending; not in strength hierarchy** | 当時の比較相手 `PlacementAwareSpeedCallPolicy`の打牌decisionのうち、候補制限後の`_classify_branch()`がPUSHと分類した攻撃打牌だけ、FiniteHorizon / HandValueAware / 限定R5の比較をkobalab 0004の牌効率（受入最大・paijia / source順、全候補向聴悪化時は最小向聴の候補から比較）へ置き換えた候補。守備・鳴き・立直等はChampionと同じ。強さは未評価（[#226](https://github.com/lisbun/lisjong/issues/226)、[記録](placement-aware-speed-call-kobalab-0004-discard.md)） |
-| `PlacementAwareSpeedCallKobalab0004BeliefPaijiaDiscardPolicy` | — | **experimental candidate; evaluation pending; not in strength hierarchy** | 上記0004合成版のPUSH打牌で、paijiaの入力だけを`Kobalab0004BeliefPaijiaPolicy`と同じBelief由来の残余期待枚数（条件付き一様HandBelief）へ替えた別候補。候補制限・向聴数・受入・合成版fallback・非PUSH・非打牌判断は合成版と同じ。一様推定器では差は量子化による同点崩れに限られ、強さの改善は主張しない。後続評価の比較対象は合成版（[#230](https://github.com/lisbun/lisjong/issues/230)、[記録](placement-aware-speed-call-kobalab-0004-belief-paijia-discard.md)） |
-| `PlacementAwareSpeedCallSuitedPaijiaTiePolicy` | — (identity案 `placement-aware-speed-call-suited-paijia-tie-v1`) | **experimental candidate (implemented; not evaluated); not promoted** | Championの門前・通常自摸・リーチなし・オーラス外のPUSHで、FH all-zeroかつ限定R5を実行していない打牌のうち、HandValueAwareの5段階で同点の数牌だけを、公開未見枚数のkobalab 0004 paijia最小で選び直す候補（Championの打牌も最小なら維持）。強さ・変更頻度は未評価（[#330](https://github.com/lisbun/lisjong/issues/330)、[仕様](placement-aware-speed-call-suited-paijia-tie.md)） |
-| `SingleOpenGenbutsuPlacementAwareSpeedCallPolicy` | — (identity案 `placement-aware-speed-call-single-open-genbutsu-v1`) | **evaluated experimental candidate (development screen); NOT-SUPPORTED-DEVELOPMENT; not promoted** | Championの門前・通常自摸・リーチなし・副露者1人・オーラス特別modeなし・聴牌不可の打牌で、打牌後向聴数が同じで現在受入・retained real value・yaku route valueが下がらない、その副露者の河の現物があればそれへ替える候補（Championの打牌も現物なら維持）。Arena #526は変更頻度不足で終了。[#379](https://github.com/lisbun/lisjong/issues/379)の東1局対比較（6,000局）は標本1,498・平均 −148点・98.33%区間 [−329, +30] で平均が負。半荘の強さは未測定（[#343](https://github.com/lisbun/lisjong/issues/343)、[仕様](single-open-genbutsu-candidate.md)） |
+| `PlacementAwareSpeedCallKobalab0004BeliefPaijiaDiscardPolicy` | `placement-aware-speed-call-kobalab-0004-belief-paijia` | **evaluated experimental candidate; CHAMPION SUPERIOR（候補の劣後）; not promoted** | 上記0004合成版のPUSH打牌で、paijiaの入力だけを`Kobalab0004BeliefPaijiaPolicy`と同じBelief由来の残余期待枚数（条件付き一様HandBelief）へ替えた別候補。候補制限・向聴数・受入・合成版fallback・非PUSH・非打牌判断は合成版と同じ。一様推定器では差は量子化による同点崩れに限られ、強さの改善は主張しない。[Arena #423](https://github.com/lisbun/lisjong-arena/issues/423#issuecomment-5891685409)の正式半荘評価（400半荘、相手は当時の`placement-aware-speed-call`）は平均 −6.57・95%区間 [−12.00, −1.13]（ウマ・オカ込み）でCHAMPION SUPERIOR。候補全体の比較で、Belief単体の効果や合成版との差は分離していない（[#230](https://github.com/lisbun/lisjong/issues/230)、[記録](placement-aware-speed-call-kobalab-0004-belief-paijia-discard.md)） |
+| `PlacementAwareSpeedCallSuitedPaijiaTiePolicy` | `placement-aware-speed-call-suited-paijia-tie-v1` | **evaluated experimental candidate (development); NOT-RECONFIRMED-DEVELOPMENT; not promoted** | Championの門前・通常自摸・リーチなし・オーラス外のPUSHで、FH all-zeroかつ限定R5を実行していない打牌のうち、HandValueAwareの5段階で同点の数牌だけを、公開未見枚数のkobalab 0004 paijia最小で選び直す候補（Championの打牌も最小なら維持）。[Arena #520](https://github.com/lisbun/lisjong-arena/issues/520#issuecomment-6340853828)はPROMISING-DEVELOPMENTだったが、別seed・別相手の[Arena #522](https://github.com/lisbun/lisjong-arena/issues/522#issuecomment-6347716693)（256半荘）はD平均 −0.820 pt（focal席の1結果あたり。#520とは指標と相手が異なる）で再確認できず終了。効果が存在しないとは断定しない（[#330](https://github.com/lisbun/lisjong/issues/330)、[仕様](placement-aware-speed-call-suited-paijia-tie.md)） |
+| `SingleOpenGenbutsuPlacementAwareSpeedCallPolicy` | `placement-aware-speed-call-single-open-genbutsu-v1` | **evaluated experimental candidate (development screen); NOT-SUPPORTED-DEVELOPMENT; not promoted** | Championの門前・通常自摸・リーチなし・副露者1人・オーラス特別modeなし・聴牌不可の打牌で、打牌後向聴数が同じで現在受入・retained real value・yaku route valueが下がらない、その副露者の河の現物があればそれへ替える候補（Championの打牌も現物なら維持）。Arena #526は変更頻度不足で終了。[#379](https://github.com/lisbun/lisjong/issues/379)の東1局対比較（6,000局）は標本1,498・平均 −148点・98.33%区間 [−329, +30] で平均が負。半荘の強さは未測定（[#343](https://github.com/lisbun/lisjong/issues/343)、[仕様](single-open-genbutsu-candidate.md)） |
 | `KeitenCallPlacementAwareSpeedCallPolicy` | — (identity案 `placement-aware-speed-call-keiten-call-v1`) | **evaluated experimental candidate (development screen); INCONCLUSIVE-DEVELOPMENT; not promoted** | Championの終盤（残り山12枚以下）だけ、Passした鳴きで聴牌になれるなら鳴き（リーチ下は鳴いた後の打牌が共通現物の場合だけ）、副露手の打牌を聴牌維持へ絞る候補。役の有無は見ない。#375の同一局対比較は標本19件（下限20件）で頻度不足により終了。ユーザー承認による別計画の[#379](https://github.com/lisbun/lisjong/issues/379)（東1局6,000局、未使用seed）は標本149・平均 +398点・98.33%区間 [−434, +1,128] で区間が0を含んだ。半荘の強さは未測定（[#375](https://github.com/lisbun/lisjong/issues/375)、[仕様](keiten-call-candidate.md)） |
-| `RiichiResponsePlacementAwareSpeedCallPolicy` | — (identityはパラメータ値から生成、`placement-aware-speed-call-riichi-response-v1:…`) | **RR指定構成のみHeuristic Development。 東1局の1局収支はSUPPORTED-DEVELOPMENT、半荘はINCONCLUSIVE-DEVELOPMENT; not promoted** | Championの他家リーチ下・非聴牌・1向聴の打牌で、共通現物があってもdora枚数が閾値以上の門前手は押し、共通現物がなくdora枚数が閾値以下の手は古典的危険度最小へ降りる、パラメータ化した候補。探索空間v1は8候補。#377の東1局対比較で`push-dora-1 / fold-dora-1`を選別し、別seedの確認は平均 +261点・95%区間 [−18, +544]（標本1,062）で区間が0を含んだ（#377の判定はINCONCLUSIVE）。ユーザー承認による別計画の[#379](https://github.com/lisbun/lisjong/issues/379)（東1局6,000局、未使用seed、同じパラメータ）は標本5,167・平均 +210点・95%区間 [+93, +329] で下限が0を上回った。これは東1局・点数平坦・相手Champion 3席の1局収支だけの結果。半荘の開発比較[Arena #591](https://github.com/lisbun/lisjong-arena/issues/591)（engine AABB、K = 500 block・3,000半荘）は平均 +0.85 pt・95%区間 [−0.64, +2.35] で区間が0を含み、INCONCLUSIVE-DEVELOPMENT。Stable変更の根拠にしない（[#377](https://github.com/lisbun/lisjong/issues/377)、[仕様](riichi-response-candidate.md)） |
+| `RiichiResponsePlacementAwareSpeedCallPolicy` | `placement-aware-speed-call-riichi-response-v1.push-dora-1.push-wall-24.fold-dora-1`（RR指定構成のみ登録。他の構成のidentityはパラメータ値から生成） | **RR指定構成のみHeuristic Development。 東1局の1局収支はSUPPORTED-DEVELOPMENT、半荘はINCONCLUSIVE-DEVELOPMENT; not promoted** | Championの他家リーチ下・非聴牌・1向聴の打牌で、共通現物があってもdora枚数が閾値以上の門前手は押し、共通現物がなくdora枚数が閾値以下の手は古典的危険度最小へ降りる、パラメータ化した候補。探索空間v1は8候補。#377の東1局対比較で`push-dora-1 / fold-dora-1`を選別し、別seedの確認は平均 +261点・95%区間 [−18, +544]（標本1,062）で区間が0を含んだ（#377の判定はINCONCLUSIVE）。ユーザー承認による別計画の[#379](https://github.com/lisbun/lisjong/issues/379)（東1局6,000局、未使用seed、同じパラメータ）は標本5,167・平均 +210点・95%区間 [+93, +329] で下限が0を上回った。これは東1局・点数平坦・相手Champion 3席の1局収支だけの結果。半荘の開発比較[Arena #591](https://github.com/lisbun/lisjong-arena/issues/591)（engine AABB、K = 500 block・3,000半荘）は平均 +0.85 pt・95%区間 [−0.64, +2.35] で区間が0を含み、INCONCLUSIVE-DEVELOPMENT。Stable変更の根拠にしない（[#377](https://github.com/lisbun/lisjong/issues/377)、[仕様](riichi-response-candidate.md)） |
 | `RiichiResponseHandValuePlacementAwareSpeedCallPolicy` | — (identityはパラメータ値から生成、`placement-aware-speed-call-riichi-response-hand-value-v1:…`) | **evaluated experimental candidate family (development screen); 東1局の1局収支はNOT-SUPPORTED-DEVELOPMENT; not promoted** | 上の候補（dora版）と同じゲート・動作で、手の価値をdora枚数の代わりに役を含む打点推定（聴牌した場合のロン点、門前はリーチ込み、副露は役がなければ0、親は子換算）で測り、押し返しの閾値を門前と副露で分ける。探索空間v2は8候補。dora版との東1局対比較で`push-closed-5200 / push-open-none / fold-3900`を選別（平均 +27点）したが、別seed 6,000局の確認は標本2,300・平均 −71点・95%区間 [−248, +107] でNOT-SUPPORTED-DEVELOPMENT。dora版より良いという根拠はない（[#384](https://github.com/lisbun/lisjong/issues/384)、[仕様](riichi-response-hand-value-candidate.md)） |
 | `AllLastPlacementRiichiResponsePolicy` | — (identityはパラメータ値から生成、`riichi-response-all-last-placement-v1:…`) | **experimental candidate family (implemented; not evaluated); not promoted** | RR（`RiichiResponsePlacementAwareSpeedCallPolicy`の`push-dora-1 / push-wall-24 / fold-dora-1`）をexact parentとし、オーラス・他家リーチ下・非聴牌・1向聴の打牌で、公開scoreと#384の打点推定・代表的な放銃失点 L から「和了で着順が上がり、どのリーチ者への放銃でも着順が落ちない」なら押し、「和了しても着順が変わらず、いずれかのリーチ者への放銃で着順が落ちる」なら古典的危険度最小へ降りる。発動時はRRの条件を上書きし、発動しなければRRと同じ。探索空間v1は L ∈ {3,900, 8,000} × 規則 {押し, 降り, 両方} の6候補。発動頻度測定・半荘の分岐対比較は未実施（[#387](https://github.com/lisbun/lisjong/issues/387)、[仕様](all-last-placement-riichi-response-candidate.md)） |
-| `OneShantenDefensePlacementAwareSpeedCallPolicy` | — | **evaluated experimental candidate; inconclusive; not promoted** | Championの1向聴・現物なしFOLDを、古典的危険度score最小の打牌へ絞る候補（[#234](https://github.com/lisbun/lisjong/issues/234)、[記録](one-shanten-defense-candidate.md)）。Arena #436はINCONCLUSIVE。#236段階2の開発比較では放銃支出は減ったがD平均が負で、まとめた候補には含めない |
+| `YakuTenpaiCallRRPolicy`（`lisjong.policies.yaku_tenpai_call_rr`） | — | **evaluated experimental candidate (development); not adopted; not promoted** | RR（`push-dora-1 / push-wall-24 / fold-dora-1`）をexact parentとし、RRがPassした非役牌Chi/Ponのうち、全ての未見待ちが通常ロン有役で合計2枚以上の即聴牌になる初副露だけを追加する候補。[Arena #645](https://github.com/lisbun/lisjong-arena/issues/645#issuecomment-7827368487)の開発評価（新規24 block・144半荘）はREVIEW-COST（開発校正、成立14/24 block）。平均 −3.847 pt/block・SD 10.015、機序は53/53で成立し、優劣は未判定。不採用・追加評価なしは、判定とは別のユーザー判断（[#402](https://github.com/lisbun/lisjong/issues/402)、[仕様](yaku-tenpai-call-rr.md)） |
+| `IsolatedYakuhaiRRPolicy`（`lisjong.policies.isolated_yakuhai_rr`） | — | **experimental candidate (implemented; not evaluated); not promoted** | 上と同じRRをexact parentとし、1〜6打目・全席門前・リーチなしの通常の押しで、孤立した非ドラの役牌と客風が最終同点のとき、客風を先に切る候補。#402の候補とは独立。保存記録（RRの240席半荘）では193判断が変わる見込みだが、対局評価は未実施（[#403](https://github.com/lisbun/lisjong/issues/403)、[仕様](isolated-yakuhai-rr.md)） |
+| `OneShantenDefensePlacementAwareSpeedCallPolicy` | `one-shanten-defense-placement-aware-speed-call` | **evaluated experimental candidate; inconclusive; not promoted** | Championの1向聴・現物なしFOLDを、古典的危険度score最小の打牌へ絞る候補（[#234](https://github.com/lisbun/lisjong/issues/234)、[記録](one-shanten-defense-candidate.md)）。Arena #436はINCONCLUSIVE。#236段階2の開発比較では放銃支出は減ったがD平均が負で、まとめた候補には含めない |
 | `ClassicalAttackLimitedMawashiPolicy` | — | **evaluated experimental candidate (development comparison); not included; not promoted** | Championの単独リーチ・門前・1向聴・現物なしFALLBACKだけ、C0比で向聴・受け入れ・FH mass・手牌価値proxyの低下を制限した候補の中から、古典的危険度scoreが最小の打牌を選ぶ比較版（[#249](https://github.com/lisbun/lisjong/issues/249)、[記録](attack-limited-mawashi-candidate.md)）。開発比較（主比較900半荘・別相手構成600半荘）ではD平均が負で、まとめた候補には含めない |
 | `PassedTileGenbutsuPlacementAwareSpeedCallPolicy` | — | **evaluated experimental candidate (development); INCONCLUSIVE-DEVELOPMENT; not promoted** | Championの単独リーチ・非聴牌FOLDの打牌で、リーチ者の確定安全牌（河＋リーチ後に通った牌）を現物として使う候補（[#312](https://github.com/lisbun/lisjong/issues/312)、[仕様](passed-tile-genbutsu-candidate.md)）。Arena #503の半荘比較は採用条件未達。[#379](https://github.com/lisbun/lisjong/issues/379)の東1局対比較（6,000局）は標本4,840・平均 +62点・98.33%区間 [−24, +149] で区間が0を含んだ。RiichiLabは規則が未確認のため適用対象に含めない |
 | `RiichiWaitAttackLimitedMawashiPolicy`（`lisjong.learning.riichi_wait_mawashi_policy`） | — | **evaluated experimental candidate (development comparison); not included; not promoted** | 上と同じゲート・攻撃制限で、危険度だけを#245の構造的待ち確率の推定に替えた候補。モデルは#245で選択を固定した`selection.json`をSHA-256照合して読む（[#249](https://github.com/lisbun/lisjong/issues/249)、[記録](attack-limited-mawashi-candidate.md)）。開発比較（主比較900半荘・別相手構成600半荘）ではD平均が負で、まとめた候補には含めない |
@@ -296,7 +308,7 @@ kan-capable coverage source
 != production recommendation
 ```
 
-Current Stage 3 recipe:
+Stage 3 recipe（終了時点）:
 
 ```text
 primary source       yakuhai-call
@@ -307,7 +319,7 @@ seat balancing       canonical E/S/W/N balanced
 split semantics      whole hanchan / TRAIN + VALIDATION / formal TESTなし
 ```
 
-これは Policy strength ranking ではなく、HandBelief population design である。Current HandBelief research state は project-wide parent [lisjong-project #36](https://github.com/lisbun/lisjong-project/issues/36) を参照する。
+これは Policy strength ranking ではなく、HandBelief population design である。Stage 3は[lisjong-project #36](https://github.com/lisbun/lisjong-project/issues/36)で終了した（not planned、統合の準備は未達）。現在のHandBelief研究は[lisjong-project #152](https://github.com/lisbun/lisjong-project/issues/152)を参照する。
 
 ## Learned Policy research is separate from public Policy status
 
@@ -331,7 +343,7 @@ Arena #211  COMPLETE — matched flat-BC RiichiLab source pilot
 
 Arena #211は当時の固定sourceと旧Arm Yの根拠を保持する。既存の研究契約は採用版の更新で変えない。
 
-Parent roadmap: [lisjong-project #45](https://github.com/lisbun/lisjong-project/issues/45)
+旧parent roadmap: [lisjong-project #45](https://github.com/lisbun/lisjong-project/issues/45)（終了）。現在のLearning方針は[#74](https://github.com/lisbun/lisjong-project/issues/74)。
 
 ## Representative evidence
 
@@ -345,7 +357,7 @@ Parent roadmap: [lisjong-project #45](https://github.com/lisbun/lisjong-project/
 | `MechanismRiichiDefenseYakuhaiCallPolicy` predecessor Heuristic Champion | [lisjong-arena #217](https://github.com/lisbun/lisjong-arena/issues/217) — Gate 2 CONFIRMED POSITIVE; [lisjong-project #66](https://github.com/lisbun/lisjong-project/issues/66) — initial Heuristic Champion establishment; [lisjong-arena #219](https://github.com/lisbun/lisjong-arena/issues/219) — curated alias |
 | `OpenHandYakuAwareCallPolicy` | [Arena #196](https://github.com/lisbun/lisjong-arena/issues/196) — bounded strength inconclusive |
 | `CheapFarGuardOpenHandYakuAwareCallPolicy` | [lisjong #161](https://github.com/lisbun/lisjong/issues/161#issuecomment-5622890134) — `CHEAP-FAR GUARD INCONCLUSIVE` |
-| `TerminalShantenProgressionMechanismRiichiDefensePolicy` | [lisjong #169](https://github.com/lisbun/lisjong/issues/169) — experimental candidate; strength evaluation blocked on exact-safe performance work |
+| `TerminalShantenProgressionMechanismRiichiDefensePolicy` | [Arena #252](https://github.com/lisbun/lisjong-arena/issues/252#issuecomment-5664824746) — PROGRESSION DEVELOPMENT INCONCLUSIVE; [lisjong #169](https://github.com/lisbun/lisjong/issues/169) |
 | `KanCoverageYakuhaiCallPolicy` | [Arena #146](https://github.com/lisbun/lisjong-arena/issues/146), [#148](https://github.com/lisbun/lisjong-arena/issues/148), [#150](https://github.com/lisbun/lisjong-arena/issues/150) |
 
 Historical measurement numbers belong in the corresponding Issue / immutable Arena artifact rather than this snapshot.
