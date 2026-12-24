@@ -1,6 +1,6 @@
 # 研究ロードマップの現在地
 
-2026-12-22 JST。現行Issueに基づく整理。artifactの再実行監査は行っていない。
+2026-12-22 JST（Daily Ratingの項は12-25に更新）。現行Issueに基づく整理。artifactの再実行監査は行っていない。
 長期能力は[project roadmap](https://github.com/lisbun/lisjong-project/blob/main/docs/roadmap.md)、
 全体の目標・評価・予算は[project #84](https://github.com/lisbun/lisjong-project/issues/84)、次世代技術の投資順序は[#155](https://github.com/lisbun/lisjong-project/issues/155)、Learningの方針は[#74](https://github.com/lisbun/lisjong-project/issues/74)を正本とする。
 
@@ -10,7 +10,7 @@
 - Heuristic DevelopmentはRR。強豪Botとの比較（[#399](https://github.com/lisbun/lisjong/issues/399)）から選んだ2候補のうち、[#402](https://github.com/lisbun/lisjong/issues/402)は不採用、[#403](https://github.com/lisbun/lisjong/issues/403)は実装済みで対局評価は未実施。
 - 新規Learningはlisjong-learningで、MVPと門前手組みの研究（[S3](https://github.com/lisbun/lisjong-learning/issues/29)）まで完了。M2は研究候補で、現行Heuristicの門前打牌（HS）を超えることは未確認。救済の追加実験や、四人の評価への自動移行はしない。Developmentは未指定。旧来の学習順序や自律loopの再開を前提にしない。
 - HandBeliefは[project #152](https://github.com/lisbun/lisjong-project/issues/152)で扱う。実戦牌譜を使うHB0（[Arena #647](https://github.com/lisbun/lisjong-arena/issues/647)）は合成検証の段階で、実データの実行はHOLD。#285・#286は独立した研究のまま。
-- RiichiLabのDaily Ratingの基準値は未取得。StableとRRの固定配備は、どちらも1,000完走を超えた（公式の窓内件数とは未照合）。**追加runとAWS課金はHOLDで、測定が終わるまで配備を変えない。** 残りは固定版だけの公式値と請求の照合。公式値は2027-01-12 09:05 JSTの日次更新から翌日の更新までに取得する。取り逃した場合の追加runも個別に判断する。詳細の正本は[Arena #641](https://github.com/lisbun/lisjong-arena/issues/641)。
+- RiichiLabのDaily Ratingの基準値は、未取得のまま計測を終えた（[Arena #641](https://github.com/lisbun/lisjong-arena/issues/641)、[終了時の記録](https://github.com/lisbun/lisjong-arena/issues/641#issuecomment-8037415915)）。StableとRRの固定配備は1,216半荘と1,272半荘で、順位表の新しい掲載条件（30日で2,000半荘以上）に届かない。**追加runとAWS課金はHOLDのまま。** 測定のための配備の固定は、計測の終了とともに終わった。稼働版の変更には、引き続き個別の承認が要る。次の数値目標の決め方は[project #151](https://github.com/lisbun/lisjong-project/issues/151)、12月分の請求の照合は[project #84](https://github.com/lisbun/lisjong-project/issues/84)で扱う。
 
 ## lisjongの残件と直近完了
 
