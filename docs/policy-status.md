@@ -63,7 +63,7 @@ RRを親とする候補は、どれもDevelopmentに指定していない。
 | [#402](https://github.com/lisbun/lisjong/issues/402) 有役即聴牌の初副露 | 開発評価（[Arena #645](https://github.com/lisbun/lisjong-arena/issues/645#issuecomment-7827368487)）はREVIEW-COST（優劣は未判定）。その後、ユーザー判断で不採用・追加評価なし |
 | [#403](https://github.com/lisbun/lisjong/issues/403) 序盤の孤立役牌と客風の最終同点 | 実装済み。対局評価は未実施・未承認 |
 
-RiichiLabの固定配備と実行revisionは[Arena #641](https://github.com/lisbun/lisjong-arena/issues/641)を正本とする。Daily Ratingの測定値によって、Stableの採否や実行の承認は変わらない（[Project #84](https://github.com/lisbun/lisjong-project/issues/84)）。
+2026-12-13以降のRiichiLabの固定配備と実行revisionの記録は、[Arena #641](https://github.com/lisbun/lisjong-arena/issues/641)（終了。Daily Ratingの基準値は未取得）にある。Daily Ratingの測定値によって、Stableの採否や実行の承認は変わらない（[Project #84](https://github.com/lisbun/lisjong-project/issues/84)）。
 
 ## Learning Stable — exact L2a (M1+R1)
 
