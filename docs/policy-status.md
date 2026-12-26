@@ -47,11 +47,11 @@ result identity         2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9
 
 `targeted-honor-release-terminal-progression` は predecessor Heuristic Champion / historical comparator として残す（Arena #270 / project #67 evidenceは変更しない）。`mechanism-riichi-defense` はさらに前の predecessor Heuristic Champion / historical strength baseline、`yakuhai-call` はさらに前の predecessor / historical anchor として、明示的にlockされたresearch-source roleを維持する。
 
-歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。正式評価を始める条件は[engine移行方針](https://github.com/lisbun/lisjong-project/blob/main/docs/engine-evaluation-transition.md)に従う（[Project #83](https://github.com/lisbun/lisjong-project/issues/83)から移管）。現在、予定している棋力の正式半荘評価はない（#285の凍結済みformal testは別の研究で、実行時期は未決）。
+歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。正式評価を始める条件は[engine移行方針](https://github.com/lisbun/lisjong-project/blob/main/docs/engine-evaluation-transition.md)に従う（[Project #83](https://github.com/lisbun/lisjong-project/issues/83)から移管）。現在、予定している棋力の正式半荘評価はない（#285の凍結済みformal testは別の研究で、HB0後の再検討まで保留）。
 
 ## Heuristic Development — RR
 
-[#387](https://github.com/lisbun/lisjong/issues/387)で指定した `RiichiResponsePlacementAwareSpeedCallPolicy` の `push_minimum_dora=1, push_minimum_live_wall=24, fold_maximum_dora=1`。東1局の[#379](https://github.com/lisbun/lisjong/issues/379)で支持された押し引きを改善の起点にする。
+[#387](https://github.com/lisbun/lisjong/issues/387)で指定した `RiichiResponsePlacementAwareSpeedCallPolicy` の `push_minimum_dora=1, push_minimum_live_wall=24, fold_maximum_dora=1`。東1局の[#379](https://github.com/lisbun/lisjong/issues/379)で支持された押し引きの指定を維持する。純粋Heuristicの追加強化は原則終了。
 
 [Arena #591](https://github.com/lisbun/lisjong-arena/issues/591#issuecomment-6898904723)の評価版は `e7156eeb9ec609fc0a57aba427bc5fb95f4f21b5`。500 blocks / 3,000半荘、+0.854 pt、95% [−0.645, +2.352]。**INCONCLUSIVE-DEVELOPMENT**。別revisionの同一性、半荘優越・非劣性は未確認。#387の実装・測定pinとは区別し、6候補は未評価。RR単体の正式評価を前提にせず、対RR改善を対Stable改善に読み替えない。
 
@@ -59,9 +59,9 @@ RRを親とする候補は、どれもDevelopmentに指定していない。
 
 | 候補 | 状態 |
 | --- | --- |
-| [#387](https://github.com/lisbun/lisjong/issues/387) オーラスの着順変化による押し引き（6候補） | 実装済み。発動頻度・半荘の評価は未実施 |
+| [#387](https://github.com/lisbun/lisjong/issues/387) オーラスの着順変化による押し引き（6候補） | 実装済み。発動頻度・半荘の評価は未実施。投資方針により終了（Not planned） |
 | [#402](https://github.com/lisbun/lisjong/issues/402) 有役即聴牌の初副露 | 開発評価（[Arena #645](https://github.com/lisbun/lisjong-arena/issues/645#issuecomment-7827368487)）はREVIEW-COST（優劣は未判定）。その後、ユーザー判断で不採用・追加評価なし |
-| [#403](https://github.com/lisbun/lisjong/issues/403) 序盤の孤立役牌と客風の最終同点 | 実装済み。対局評価は未実施・未承認 |
+| [#403](https://github.com/lisbun/lisjong/issues/403) 序盤の孤立役牌と客風の最終同点 | 実装済み。対局評価は未実施。投資方針により終了（Not planned） |
 
 2026-12-13以降のRiichiLabの固定配備と実行revisionの記録は、[Arena #641](https://github.com/lisbun/lisjong-arena/issues/641)（終了。Daily Ratingの基準値は未取得）にある。Daily Ratingの測定値によって、Stableの採否や実行の承認は変わらない（[Project #84](https://github.com/lisbun/lisjong-project/issues/84)）。
 
