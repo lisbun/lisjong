@@ -47,7 +47,7 @@ result identity         2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9
 
 `targeted-honor-release-terminal-progression` は predecessor Heuristic Champion / historical comparator として残す（Arena #270 / project #67 evidenceは変更しない）。`mechanism-riichi-defense` はさらに前の predecessor Heuristic Champion / historical strength baseline、`yakuhai-call` はさらに前の predecessor / historical anchor として、明示的にlockされたresearch-source roleを維持する。
 
-歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。正式評価を始める条件は[engine移行方針](https://github.com/lisbun/lisjong-project/blob/main/docs/engine-evaluation-transition.md)に従う（[Project #83](https://github.com/lisbun/lisjong-project/issues/83)から移管）。現在、予定している棋力の正式半荘評価はない（#285の凍結済みformal testは別の研究で、HB0後の再検討まで保留）。
+歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。正式評価を始める条件は[engine移行方針](https://github.com/lisbun/lisjong-project/blob/main/docs/engine-evaluation-transition.md)に従う（[Project #83](https://github.com/lisbun/lisjong-project/issues/83)から移管）。現在、予定している棋力の正式半荘評価はない（[#285](https://github.com/lisbun/lisjong/issues/285)の凍結済みformal testは独立した研究で保留。HB0終了だけでは再開せず、凍結条件を維持して比較価値と残費用をユーザーが再判断する）。
 
 ## Heuristic Development — RR
 
