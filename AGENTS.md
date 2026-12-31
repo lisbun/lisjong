@@ -1,12 +1,22 @@
 # lisjong agent workflow
 
+## AI開発の集約先
+
+今後のAI開発（共通計算、牌譜の復元、正解作成、学習・予測、新しい対局比較）はここで行う（[Project ADR 0014](https://github.com/lisbun/lisjong-project/blob/main/docs/decisions/0014-consolidate-ai-development-in-lisjong.md)、移行は[Project #175](https://github.com/lisbun/lisjong-project/issues/175)）。
+
+- 依存は「対局比較 → 学習・予測 → 牌譜の復元・正解作成（学習時のみ） → 共通計算」の向きだけ。逆向きを作らず、自動テストで検出する。
+- RiichiEnvを使うのは牌譜の復元と対局比較だけ。機械学習ライブラリとともに追加オプションとし、なくても共通計算が動く状態を保つ。
+- 予測のコードから、相手の実手牌を扱う正解作成のコードを読み込まない。
+- Arena・Learningから移す時は必要な部分だけを抜き出し、移動と機能変更を同じPRに混ぜない。移した後はここを正本とする。
+- 進行中のT1はlisjong-learningとArenaの既存Issueで続ける。Learningの部品を移すのはT1の終了後。
+
 ## Heuristicと既存AI資産
 
 [Project #84](https://github.com/lisbun/lisjong-project/issues/84)に従い、純粋Heuristic単体の積極的な棋力強化は原則終了。保守、再現性、共通計算、具体的なHybrid・解析用途を対象とする。旧候補の証拠と版を保存し、全候補の最新環境への追従は求めない。
 
 Hybridでは学習部品が担う判断、固定親の版・設定、比較方法を明示する。親の新戦術は具体的な統合目的と検証方法がある場合に検討し、将来使える可能性だけを理由に親の戦術・閾値を改良し続けない。固定親が担う行動と学習部品の追加寄与を区別し、必要に応じて固定親や手書き規則版と比較する（[Project #74](https://github.com/lisbun/lisjong-project/issues/74)・[#84](https://github.com/lisbun/lisjong-project/issues/84)）。
 
-Heuristicの判断・探索、既存のAI側契約、共通計算、既存Learning（L2a・#285等）のowner。新規Learningはlisjong-learning。移管を前提にしない。詳細は[Architecture](docs/architecture.md)と[Policy状態](docs/policy-status.md)。外部実行・観測・棋力評価はArena、ルール・状態遷移はengineに置く。
+Heuristicの判断・探索、既存のAI側契約、共通計算、既存Learning（L2a・#285等）のowner。詳細は[Architecture](docs/architecture.md)と[Policy状態](docs/policy-status.md)。外部対局への接続とseedの記録はArena、ルール・状態遷移はengineに置く。対局比較は、部品を移すまでArenaの既存の実装を使う。
 native必須と対応wheelの検証を維持し、全面Rust化は終了。移植と戦術変更を分けて同値性・境界・配布を検証し、速度・棋力の主張は実測に限る。
 
 ### Learning / dependency boundary

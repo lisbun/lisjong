@@ -2,11 +2,11 @@
 
 ## 目的
 
-`lisjong` はHeuristicのdecision core、既存のAI契約・共通計算、既存Learning資産を所有する。新規Learningの構築・学習・推論・解析・説明は `lisjong-learning` が担当する。以下のLearning仕様は本repo内の既存経路に限定し、新規MVPの接続・モデル・語彙を拘束しない。
+`lisjong` はHeuristicのdecision core、既存のAI契約・共通計算、既存Learning資産を所有する。今後のAI開発（牌譜の復元、正解作成、学習・予測、新しい対局比較）もここに集約する（[Project ADR 0014](https://github.com/lisbun/lisjong-project/blob/main/docs/decisions/0014-consolidate-ai-development-in-lisjong.md)、移行は[Project #175](https://github.com/lisbun/lisjong-project/issues/175)）。以下のLearning仕様は既存経路のもので、新しい学習のモデル・語彙を拘束しない。Arenaが実行・観測・評価を担うという以下の記述は、部品を移すまでの既存経路を指す。
 
 外部環境のprotocolや型をPolicyから分離し、各seatが判断時点で観測可能な情報だけをPolicy / learned inferenceへ渡すことを最優先の境界とする。
 
-lisjong ecosystem全体のrepository責務と依存方向は、[`lisjong-project` のArchitecture](https://github.com/lisbun/lisjong-project/blob/main/docs/architecture.md)と[Project #75](https://github.com/lisbun/lisjong-project/issues/75)・ADR 0012（ADR 0008の維持部分を含む）をproject-wideな正本とする。
+lisjong ecosystem全体のrepository責務と依存方向は、[`lisjong-project` のArchitecture](https://github.com/lisbun/lisjong-project/blob/main/docs/architecture.md)と[Project #75](https://github.com/lisbun/lisjong-project/issues/75)・ADR 0012（ADR 0008の維持部分を含む）・ADR 0014をproject-wideな正本とする。
 
 本書は、その横断境界の内側にある`lisjong`固有の次を正本とする。
 
@@ -744,7 +744,7 @@ privileged ground truthをoffline label / validationへ利用する場合も、o
 - Arena historical Learning codeの一括移動 / 一括削除
 - long-term training / rollout hosting ownerの先行固定
 
-新規Learningの実装先は[Project #75](https://github.com/lisbun/lisjong-project/issues/75)に従う。既存資産の一括移管はしない。
+今後の学習・予測は本repoに実装する。ArenaとLearningからは必要な部分だけを、[Project #175](https://github.com/lisbun/lisjong-project/issues/175)の段階に従って移す。一括移管はしない。
 
 ---
 

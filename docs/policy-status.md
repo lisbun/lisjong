@@ -67,7 +67,7 @@ RRを親とする候補は、どれもDevelopmentに指定していない。
 
 ## Learning Stable — exact L2a (M1+R1)
 
-新規Learningはlisjong-learningが詳細を管理する。Learning Developmentは未指定。門前手組みのM2は[S3](https://github.com/lisbun/lisjong-learning/issues/29)を終えた研究候補で、Developmentではない。既存の採用記録とbindingは以下に残す。
+進行中のT1はlisjong-learningが詳細を管理し、今後の学習はここで管理する。Learning Developmentは未指定。門前手組みのM2は[S3](https://github.com/lisbun/lisjong-learning/issues/29)を終えた研究候補で、Developmentではない。既存の採用記録とbindingは以下に残す。
 
 The exact L2a M1+R1 composite is the **initial Learning Stable**
 ([project #127](https://github.com/lisbun/lisjong-project/issues/127)).
@@ -364,6 +364,6 @@ Historical measurement numbers belong in the corresponding Issue / immutable Are
 
 ## Status update workflow
 
-Heuristic・既存Learningの詳細はここに、新規Learningはlisjong-learningに、観測・棋力評価はArenaに置く。全体方針と重要な採用判断はProjectが管理する。
+Heuristic・既存Learningと今後の学習の詳細はここに、進行中のT1はlisjong-learningに置く。対局比較の記録は、部品を移すまでArenaに置く。全体方針と重要な採用判断はProjectが管理する。
 
 AIはDevelopmentを指定・更新・切り戻しできる。理由・根拠・exact identity・未確認事項を既存Issue / PRと該当ownerの状態に記録し、未確認・不通過・判定不能を区別する。更新ごとの正式評価や承認は不要。Stable変更・稼働切替はユーザー判断。棋力に基づく採用には独立正式評価を用いる。
