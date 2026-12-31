@@ -61,6 +61,9 @@ def _validate_snapshot(state: PolicyInput) -> None:
         != 14
     ):
         raise ValueError("not an own discard decision")
+    orders = [d.order for p in state.players for d in p.discards]
+    if sorted(orders) != list(range(len(orders))):
+        raise ValueError("missing or duplicate discard order")
     calls = Counter()
     melds = Counter()
     for owner, player in enumerate(state.players):

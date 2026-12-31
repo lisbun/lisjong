@@ -71,7 +71,7 @@ class EvidenceTest(unittest.TestCase):
         first, b, c, d = state.players
         five = man(5, True)
         call = PublicMeld(MeldKind.CHI, (man(3), man(4), five), SELF, five)
-        a = replace(first, discards=(Discard(five, False, 10, OTHER),))
+        a = replace(first, discards=(Discard(five, False, 6, OTHER),))
         b = replace(b, melds=(call,))
         state = replace(state, players=(a, b, c, d))
         row = explain_wait_shapes(state, man(8), OTHER)
@@ -88,6 +88,20 @@ class EvidenceTest(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             explain_wait_shapes(replace(state, players=(first, b, c, d)), man(8), OTHER)
+
+    def test_discard_identity(self):
+        p = position(3)
+        a, b, c, d = p.players
+        first = c.discards[0]
+        duplicate = replace(c, discards=c.discards + (first,))
+        gap = replace(c, discards=c.discards[1:])
+        for players in [
+            (a, b, duplicate, d),
+            (a, replace(b, discards=(first,)), c, d),
+            (a, b, gap, d),
+        ]:
+            with self.assertRaises(ValueError):
+                explain_wait_shapes(replace(p, players=players), man(8), OTHER)
 
     def test_special_shapes(self):
         counts = [4] * 34
