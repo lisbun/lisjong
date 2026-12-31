@@ -144,7 +144,7 @@ estimatorのaccuracy / calibrationが改善しても、それだけでPolicy str
 | `lisjong-learning` | 進行中のT1。終了後は履歴 |
 | `lisjong-project` | 横断方針・採用判断 |
 | [`lisjong-engine`](https://github.com/lisbun/lisjong-engine) | 日本式立直麻雀のルール、状態遷移、合法手、round / hanchan progression |
-| [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) | 過去の実験と再現、seedの記録、稼働中のbot、外部対局への接続 |
+| [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) | 過去の実験と再現、seedの記録、外部対局への接続 |
 | [`lisjong-play`](https://github.com/lisbun/lisjong-play) | Human Play / GUI / presentation consumer |
 
 まだ移していない牌譜の復元と対局比較は、移すまでArenaの既存の実装を使います。

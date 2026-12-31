@@ -734,7 +734,7 @@ privileged ground truthをoffline label / validationへ利用する場合も、o
 `lisjong` architectureとして、次をdefault responsibilityにしない。
 
 - RiichiEnv / RiichiLab session lifecycleやrunner
-- Arena evaluation orchestration
+- Arena evaluation orchestration（比較の部品を移すまで）
 - generic ML platform / HPO platform / model registry / cloud scheduler
 - external model weightsのrepository内配布
 - omniscient stateを使うonline Policy
