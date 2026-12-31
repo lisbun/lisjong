@@ -15,9 +15,29 @@ for player in safe_tiles.by_riichi_player:  # リーチ者ごと（席の順）
 safe_tiles.safe_against_all_riichi_players  # すべてのリーチ者にロンされない牌種
 ```
 
-この関数を使うのは、未昇格の候補 `PassedTileGenbutsuPlacementAwareSpeedCallPolicy`
-（[passed-tile-genbutsu-candidate.md](passed-tile-genbutsu-candidate.md)）だけである。
-現Championの行動は変わらない。
+この関数を使う戦術は、未昇格の候補 `PassedTileGenbutsuPlacementAwareSpeedCallPolicy`
+（[passed-tile-genbutsu-candidate.md](passed-tile-genbutsu-candidate.md)）。現Championの行動は変わらない。
+
+## 解析用の残り確定安全牌枚数
+
+自席が打牌を選ぶ直前に、合法な各 `DiscardAction` について次のように集計する。
+
+```python
+from lisjong.belief.remaining_safe_tiles import derive_remaining_safe_tiles
+
+for row in derive_remaining_safe_tiles(decision.input, action):
+    print(row.opponent, row.count, row.tiles)
+```
+
+候補の1枚を手牌から除き、各相手の捨て牌履歴にある牌種が手牌に何枚残るかを数える。
+鳴かれた牌も捨て牌履歴に含める。赤5と通常の5を区別して打牌を引き、現物の判定では同種とする。
+対子は2枚。同じ牌が複数人に安全な場合も相手ごとに数えるので、3人分は合算しない。
+親は `decision.input.round.dealer_seat` で識別し、自分が親の場合は他家3人だけを示す。
+
+既定の集計は相手自身の現物に限定する。下記の規則と時点を確認した場合だけ
+`riichi_rule=RIICHI_SAFE_TILE_RULE_ASSUMPTION` を指定できる。立直が成立し宣言位置も
+分かる相手に限り、その宣言後に他席からすでに通った牌も加える。候補の打牌が通るとは
+仮定しない。0枚は根拠のある牌が残らないという意味で、他の牌の危険度は示さない。
 
 ## 意味
 
