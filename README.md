@@ -25,7 +25,7 @@ RiichiEnv / RiichiLabへ安全に接続
 RiichiEnv / RiichiLabへのexternal execution / observationは
 [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) がcanonical ownerです。
 
-純粋Heuristicの積極的な単体強化を原則終了し、ここでは比較・Hybridに使う既存方策と計算部品、既存のAI契約とLearning資産を保守します。新規Learningは `lisjong-learning` で独立に進めます。既存のHandBelief等の推定研究については、推定の精度、解析の有用性、実際の判断への寄与を分けて検証します。
+純粋Heuristicの積極的な単体強化を原則終了し、ここでは比較・Hybridに使う既存方策と計算部品、既存のAI契約とLearning資産を保守します。今後のAI開発（待ち読みなどの推定、学習、新しい対局比較）は、このリポジトリに集約します（[Project ADR 0014](https://github.com/lisbun/lisjong-project/blob/main/docs/decisions/0014-consolidate-ai-development-in-lisjong.md)）。既存のHandBelief等の推定研究については、推定の精度、解析の有用性、実際の判断への寄与を分けて検証します。
 
 総合strengthのNorth Starはfixed-protocolの半荘performanceとしつつ、
 日常のcandidate iterationでは、より安いdiagnostic / round-level evidenceを先に使って
@@ -58,7 +58,7 @@ lisjong ecosystem全体のrepository責務、依存方向、長期ロードマ�
 
 ## 開発の分担
 
-Heuristicと従来のAI契約・計算、既存Learning資産を維持します。新規Learningは [Project #74](https://github.com/lisbun/lisjong-project/issues/74) に沿ってlisjong-learningで開発します。Learning・Hybridの投資順序は[Project #155](https://github.com/lisbun/lisjong-project/issues/155)を参照してください。
+Heuristicと従来のAI契約・計算、既存Learning資産を維持します。今後の学習・予測もここで開発します。移行の段階は[Project #175](https://github.com/lisbun/lisjong-project/issues/175)、進行中のT1はlisjong-learningで続けます。Learning・Hybridの投資順序は[Project #155](https://github.com/lisbun/lisjong-project/issues/155)を参照してください。
 
 ### 既存Learned Policyから得た知見
 
@@ -140,14 +140,14 @@ estimatorのaccuracy / calibrationが改善しても、それだけでPolicy str
 
 | Repository | 主な責務 |
 | --- | --- |
-| `lisjong` | Heuristic、既存AI契約・共通計算、既存Learning |
-| `lisjong-learning` | 新規Learningの構築・分析・説明 |
+| `lisjong` | 今後のAI開発の集約先。共通計算、牌譜の復元、学習・予測、新しい対局比較、Heuristicと既存AI契約 |
+| `lisjong-learning` | 進行中のT1。終了後は履歴 |
 | `lisjong-project` | 横断方針・採用判断 |
 | [`lisjong-engine`](https://github.com/lisbun/lisjong-engine) | 日本式立直麻雀のルール、状態遷移、合法手、round / hanchan progression |
-| [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) | external / local execution、objective observation、reusable source record、Policy strength evaluation |
+| [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) | 過去の実験と再現、seedの記録、外部対局への接続 |
 | [`lisjong-play`](https://github.com/lisbun/lisjong-play) | Human Play / GUI / presentation consumer |
 
-学習・推論の意味は各AI owner、対局実行・観測・棋力比較はArenaが担当します（[Project #75](https://github.com/lisbun/lisjong-project/issues/75)）。
+まだ移していない牌譜の復元と対局比較は、移すまでArenaの既存の実装を使います。
 Arenaのhistorical Learning実装はreferenceとして保持し、lisjongからruntime依存を作りません。
 実験の成功を、そのままproduction / stable contractへ昇格させません。
 
