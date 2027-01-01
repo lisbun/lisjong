@@ -1,5 +1,7 @@
 # Learning L0 — canonical player-safe dataset / BC artifact / LearnedPolicy
 
+> L0.2a（semantic envelope）、L0.3（outcome source・residual exploration）、offline Qのコードとテストは、実験の終了後に`main`から削除した。必要な時は削除前のcommit [`3e6f591`](https://github.com/lisbun/lisjong/tree/3e6f591b26a2193e0ea82b3ff6f144fa6bbeb7fe) を使う。
+
 ## 目的と位置付け
 
 本書は、lisbun/lisjong#184 で確立した最初のlisjong-native Learning vertical

@@ -1,15 +1,11 @@
-"""#326: R1-public-call encodingと限定開発比較の集計・境界。実験dataは使わない。"""
+"""#326: R1-public-call encodingと、dataset payload・学習callback。実験dataは使わない。"""
 
-import copy
 import importlib.util
-import json
-import random
 import tempfile
 import unittest
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import candidate_fixtures as cf
@@ -19,6 +15,7 @@ from test_learning_l2a_scorer import _call, _chi, _l2a_teacher, _pon, _v2_rows
 from lisjong.hand_evaluation import calculate_shanten
 from lisjong.learning import l2a_encoding as encoding_module
 from lisjong.learning.errors import CandidateFeatureError, LearnedPolicyError
+from lisjong.learning.features import FEATURE_DIMENSION
 from lisjong.learning.l2a_dataset import (
     iter_l2a_dataset_payload,
     publish_l2a_dataset,
@@ -33,23 +30,6 @@ from lisjong.learning.l2a_encoding import (
     l2a_encoding,
     public_call_analysis,
     public_situation_mode,
-)
-from lisjong.learning.l2a_public_call_experiment import (
-    BINS,
-    CONFIG,
-    EXPECTED_A,
-    HANDS,
-    SEED_GROUPS,
-    SEED_KEYS,
-    ModelTally,
-    collect,
-    derived_thresholds,
-    expected_a_check,
-    judge,
-    main,
-    paired_bootstrap,
-    reconcile_with_324,
-    restricted_source,
 )
 from lisjong.learning.source_record import (
     POLICY_SOURCE_RECORD_SCHEMA_V2,
@@ -358,14 +338,7 @@ class EncodingTests(unittest.TestCase):
         )
 
 
-# --- experiment ----------------------------------------------------------------
-
-
-def _scorer(encoding):
-    return SimpleNamespace(
-        encoding=encoding,
-        score=lambda context, vectors: tuple(float(i) for i in range(len(vectors))),
-    )
+# --- dataset / training ---------------------------------------------------------
 
 
 def _write_split_source(root, purpose="SCIENTIFIC"):
@@ -387,303 +360,32 @@ def _write_split_source(root, purpose="SCIENTIFIC"):
     return open_source_record(root)
 
 
-class RestrictedSourceTests(unittest.TestCase):
-    def test_materialization_and_train_serve_without_offline_eval(self):
+class DatasetPayloadTests(unittest.TestCase):
+    def test_payload_rows_match_the_full_dataset(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = _write_split_source(root / "source")
-            forbidden = source.root / "game-002" / "source-record.jsonl"
-            forbidden.write_text("malformed and forbidden", encoding="utf-8")
-            view = restricted_source(source)
-            self.assertEqual([s["split"] for s in view.summaries], ["TRAIN", "SELECT"])
-            self.assertEqual(set(view.allocation_bindings), {"TRAIN", "SELECT"})
-            manifest = publish_l2a_dataset(
-                view, root / "dataset", encoding=ENCODING_R1_PUBLIC_CALL
-            )
-            self.assertEqual(
-                {e["split"] for e in manifest["source"]["population"]},
-                {"TRAIN", "SELECT"},
-            )
-            dataset = read_l2a_dataset(root / "dataset")
-            self.assertEqual(set(dataset.split_counts()), {"TRAIN", "SELECT"})
-
-            scorers = {"A": _scorer(ENCODING_R1), "B": _scorer(ENCODING_R1_PUBLIC_CALL)}
-            result = collect(
-                source,
-                scorers,
-                view.summaries,
-                payload=iter_l2a_dataset_payload(
-                    root / "dataset", splits=("TRAIN", "SELECT")
-                ),
-            )
-            self.assertEqual(result["games"], {"TRAIN": 1, "SELECT": 1})
-            rows = result["models"]["B"]["SELECT"]["groups"]["all"]["all"]
-            self.assertGreater(rows["counts"]["rows"]["rows"], 0)
-
-            tampered = list(
-                iter_l2a_dataset_payload(root / "dataset", splits=("TRAIN", "SELECT"))
-            )
-            tampered[0] = replace(tampered[0], candidates=b"\0" * 4)
-            with self.assertRaisesRegex(LearnedPolicyError, "train-serve"):
-                collect(source, scorers, view.summaries, payload=tampered)
-            with self.assertRaisesRegex(LearnedPolicyError, "not re-encoded"):
-                collect(
-                    source,
-                    scorers,
-                    view.summaries[:1],
-                    payload=iter_l2a_dataset_payload(
-                        root / "dataset", splits=("TRAIN", "SELECT")
-                    ),
-                )
-
-    def test_offline_eval_game_is_rejected_before_read(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = _write_split_source(Path(tmp) / "source")
-            with (
-                patch(
-                    "lisjong.learning.l2a_public_call_experiment.read_source_game"
-                ) as reader,
-                self.assertRaises(LearnedPolicyError),
-            ):
-                collect(source, {"A": _scorer(ENCODING_R1)}, (source.summaries[-1],))
-            reader.assert_not_called()
+            path = root / "dataset"
+            publish_l2a_dataset(source, path, encoding=ENCODING_R1_PUBLIC_CALL)
+            dataset = read_l2a_dataset(path)
+            rows = list(iter_l2a_dataset_payload(path, splits=("SELECT",)))
+            self.assertTrue(rows)
+            self.assertEqual({item.row.split for item in rows}, {"SELECT"})
+            width = ENCODING_R1_PUBLIC_CALL.dimension
+            for item in rows:
+                index = dataset.rows.index(item.row)
+                context = dataset.context[
+                    index * FEATURE_DIMENSION : (index + 1) * FEATURE_DIMENSION
+                ]
+                offset = item.row.candidate_offset * width
+                candidates = dataset.candidates[
+                    offset : offset + item.row.candidate_count * width
+                ]
+                self.assertEqual(item.context, context.tobytes())
+                self.assertEqual(item.candidates, candidates.tobytes())
 
 
-def _fake_report(values):
-    report = {}
-    for split in ("TRAIN", "SELECT"):
-        report[split] = {
-            "groups": {
-                hand: {b: {"counts": defaultdict(lambda: {"rows": 0})} for b in BINS}
-                for hand in HANDS
-            }
-        }
-    for path, number in values.items():
-        split, hand, b, key = path.split("/")
-        report[split]["groups"][hand][b]["counts"][key] = {"rows": number}
-    return report
-
-
-_A_THRESHOLDS = {
-    "SELECT/all/all/pon.fp": 220,
-    "SELECT/closed/all/pon.fp": 196,
-    "SELECT/open/all/pon.fp": 24,
-}
-_B_PASSING = {
-    "TRAIN/closed/chi_legal/chi.tp": 680,
-    "TRAIN/closed/chi_legal/chi.teacher_positive": 699,
-    "SELECT/closed/chi_legal/chi.tp": 60,
-    "SELECT/closed/chi_legal/chi.teacher_positive": 93,
-    "SELECT/closed/chi_legal/chi.fp": 5,
-    "SELECT/open/chi_legal/chi.fp": 30,
-    "SELECT/open/chi_legal/chi.tp": 120,
-    "SELECT/open/chi_legal/chi.teacher_positive": 188,
-    "SELECT/all/all/pon.tp": 570,
-    "SELECT/all/all/pon.teacher_positive": 727,
-    "SELECT/all/all/pon.fp": 210,
-    "SELECT/closed/all/pon.fp": 190,
-    "SELECT/open/all/pon.fp": 20,
-    "SELECT/closed/pon_only/pon.fp": 190,
-    "SELECT/all/all/mismatch": 500,
-    "SELECT/closed/all/mismatch": 380,
-}
-_INTERVAL = {"metrics": {"closed_chi_recall": {"status": "COMPLETE", "lower": 0.2}}}
-_INTERVAL["metrics"]["closed_chi_recall"]["upper"] = 0.5
-
-
-class JudgementTests(unittest.TestCase):
-    def setUp(self):
-        self.a = _fake_report(EXPECTED_A)
-
-    def verdict(self, changes=None, interval=_INTERVAL):
-        b = _fake_report({**_B_PASSING, **(changes or {})})
-        return judge(self.a, b, interval, _A_THRESHOLDS)
-
-    def test_all_criteria_pass(self):
-        result = self.verdict()
-        self.assertEqual(result["verdict"], "PROMISING-DEVELOPMENT")
-        self.assertTrue(all(check["passed"] for check in result["checks"]))
-
-    def test_each_criterion_can_fail(self):
-        # 1は件数を下げると2のgapも悪化するので、区間下限だけを動かして単独で落とす。
-        low = {"metrics": {"closed_chi_recall": {"status": "COMPLETE"}}}
-        low["metrics"]["closed_chi_recall"].update(lower=-0.01, upper=0.3)
-        result = self.verdict(interval=low)
-        failed = [c["name"] for c in result["checks"] if not c["passed"]]
-        self.assertEqual(failed, ["1.closed_chi_recall_gain"])
-        cases = {
-            "2.closed_chi_train_select_gap": {"TRAIN/closed/chi_legal/chi.tp": 664},
-            "3.false_chi_open_chi_wrong_candidate": {
-                "SELECT/open/chi_legal/chi.fp": 37
-            },
-            "4.pon": {"SELECT/open/all/pon.fp": 25},
-            "5.call_mismatch": {"SELECT/closed/all/mismatch": 397},
-        }
-        for name, change in cases.items():
-            result = self.verdict(change)
-            with self.subTest(criterion=name):
-                self.assertEqual(result["verdict"], "NOT-SUPPORTED-DEVELOPMENT")
-                failed = [c["name"] for c in result["checks"] if not c["passed"]]
-                self.assertEqual(failed, [name])
-
-    def test_boundaries(self):
-        # 35/93は+14件（0.1505）で通過、34/93は不通過。wrong-candidateは1件で不通過。
-        self.assertTrue(
-            self.verdict({"SELECT/closed/chi_legal/chi.tp": 35})["checks"][0]["passed"]
-        )
-        self.assertFalse(
-            self.verdict({"SELECT/closed/chi_legal/chi.tp": 34})["checks"][0]["passed"]
-        )
-        result = self.verdict({"SELECT/open/3+/chi.wrong_candidate": 1})
-        self.assertFalse(result["checks"][2]["passed"])
-        low = {"metrics": {"closed_chi_recall": {"status": "COMPLETE"}}}
-        low["metrics"]["closed_chi_recall"].update(lower=0.0, upper=0.3)
-        self.assertFalse(self.verdict(interval=low)["checks"][0]["passed"])
-
-    def test_indeterminate_interval_stops(self):
-        interval = {"metrics": {"closed_chi_recall": {"status": "INDETERMINATE"}}}
-        self.assertEqual(self.verdict(interval=interval)["verdict"], "STOP/INVALID")
-
-    def test_expected_a_and_derived_thresholds(self):
-        self.assertEqual(expected_a_check(self.a)["status"], "MATCH")
-        changed = _fake_report({**EXPECTED_A, "SELECT/all/all/mismatch": 549})
-        self.assertEqual(expected_a_check(changed)["status"], "MISMATCH")
-        self.assertEqual(derived_thresholds(_fake_report(_A_THRESHOLDS)), _A_THRESHOLDS)
-
-
-def _by_seed(rows):
-    """{seed: {key: count}}を全SEED_GROUPSへ同じ値で置く。"""
-    return {
-        f"{hand}/{b}": {
-            str(seed): {key: counts.get(key, 0) for key in SEED_KEYS}
-            for seed, counts in rows.items()
-        }
-        for hand, b in SEED_GROUPS
-    }
-
-
-class BootstrapTests(unittest.TestCase):
-    def test_paired_resampling_is_pooled_and_deterministic(self):
-        a = _by_seed(
-            {
-                1: {"chi.tp": 1, "chi.teacher_positive": 2},
-                2: {"chi.tp": 0, "chi.teacher_positive": 1},
-                3: {"chi.tp": 0, "chi.teacher_positive": 3},
-            }
-        )
-        b = _by_seed(
-            {
-                1: {"chi.tp": 2, "chi.teacher_positive": 2},
-                2: {"chi.tp": 1, "chi.teacher_positive": 1},
-                3: {"chi.tp": 0, "chi.teacher_positive": 3},
-            }
-        )
-        result = paired_bootstrap(a, b, replicates=5, seed=324)
-        self.assertEqual(result, paired_bootstrap(a, b, replicates=5, seed=324))
-        rng = random.Random(324)
-        positives = {1: 2, 2: 1, 3: 3}
-        gains = {1: 1, 2: 1, 3: 0}
-        diffs = []
-        for _ in range(5):
-            sample = rng.choices([1, 2, 3], k=3)
-            diffs.append(
-                sum(gains[s] for s in sample) / sum(positives[s] for s in sample)
-            )
-        diffs.sort()
-        primary = result["metrics"]["closed_chi_recall"]
-        self.assertAlmostEqual(primary["lower"], diffs[0] + (diffs[1] - diffs[0]) * 0.1)
-        self.assertAlmostEqual(primary["upper"], diffs[3] + (diffs[4] - diffs[3]) * 0.9)
-
-    def test_identical_models_and_zero_denominator(self):
-        same = _by_seed(
-            {
-                1: {"chi.tp": 1, "chi.teacher_positive": 1},
-                2: {"chi.teacher_positive": 1},
-            }
-        )
-        result = paired_bootstrap(same, copy.deepcopy(same), replicates=50, seed=324)
-        self.assertEqual(result["metrics"]["all_mismatch"]["lower"], 0.0)
-        self.assertEqual(result["metrics"]["closed_chi_recall"]["upper"], 0.0)
-        zero = _by_seed({1: {}, 2: {}})
-        result = paired_bootstrap(zero, zero, replicates=3, seed=324)
-        self.assertEqual(
-            result["metrics"]["closed_chi_recall"]["status"], "INDETERMINATE"
-        )
-
-    def test_mismatched_teacher_denominators_fail_closed(self):
-        a = _by_seed({1: {"chi.teacher_positive": 1}})
-        b = _by_seed({1: {"chi.teacher_positive": 2}})
-        with self.assertRaises(LearnedPolicyError):
-            paired_bootstrap(a, b, replicates=1, seed=324)
-
-
-class ReconciliationTests(unittest.TestCase):
-    def report(self):
-        decision = _decisions()["closed"]
-        actions = ENCODING_R1.encode(decision).actions
-        tally = ModelTally()
-        for split, seed in (("TRAIN", 1), ("SELECT", 2)):
-            tally.observe(split, "closed", seed, actions, (0.0, 2.0, 1.0), actions[1])
-            tally.observe(split, "closed", seed, actions, (2.0, 0.0, 1.0), actions[1])
-        return tally.report()
-
-    def test_counts_must_match_and_margin_rounding_is_separate(self):
-        ours = self.report()
-        reference = {
-            "summary": {
-                split: {"groups": copy.deepcopy(ours[split]["groups"])}
-                for split in ("TRAIN", "SELECT")
-            }
-        }
-        self.assertEqual(reconcile_with_324(ours, reference)["status"], "MATCH")
-        margin = reference["summary"]["SELECT"]["groups"]["all"]["all"]["margins"]
-        margin["chi_vs_non_chi"]["q25"] += 1e-12
-        result = reconcile_with_324(ours, reference)
-        self.assertEqual(result["status"], "MATCH")
-        self.assertEqual(
-            result["margin_rounding_differences"],
-            ["SELECT/all/all/chi_vs_non_chi.q25"],
-        )
-        counts = reference["summary"]["TRAIN"]["groups"]["closed"]["2"]["counts"]
-        counts["mismatch"] = {"rows": 2, "hanchan": 1}
-        result = reconcile_with_324(ours, reference)
-        self.assertEqual(result["status"], "MISMATCH")
-        self.assertIn("TRAIN/closed/2/mismatch", result["action_count_mismatches"])
-
-    def test_cross_entropy_and_seed_counts(self):
-        report = self.report()["SELECT"]
-        ce = report["cross_entropy"]["closed"]
-        self.assertEqual(ce["rows"], 2)
-        self.assertGreater(ce["mean"], 0)
-        seeds = report["by_seed"]["closed/chi_legal"]
-        self.assertEqual(seeds["2"]["chi.tp"], 1)
-        self.assertEqual(seeds["2"]["mismatch"], 1)
-
-
-class CliTests(unittest.TestCase):
-    def test_failure_writes_stop_without_overwrite(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / "stop.json"
-            argv = [
-                "preflight",
-                "--source",
-                str(Path(tmp) / "missing"),
-                "--a",
-                str(Path(tmp) / "a"),
-                "--output",
-                str(output),
-            ]
-            self.assertEqual(main(argv), 2)
-            report = json.loads(output.read_text())
-            self.assertEqual(report["status"], "STOP")
-            self.assertEqual(report["config"], CONFIG)
-            before = output.read_bytes()
-            with self.assertRaises(SystemExit):
-                main(argv)
-            self.assertEqual(before, output.read_bytes())
-
-
-@unittest.skipUnless(_HAS_TORCH, "requires the optional ML runtime")
+@unittest.skipUnless(_HAS_TORCH, "optional ML extra is not installed")
 class EpochCallbackTests(unittest.TestCase):
     def test_callback_records_epochs_and_can_stop_before_publication(self):
         from lisjong.learning.l2a_training import L2aTrainingConfig, train_l2a_scorer
@@ -692,7 +394,7 @@ class EpochCallbackTests(unittest.TestCase):
             root = Path(tmp)
             source = _write_split_source(root / "source", purpose="DEVELOPMENT")
             publish_l2a_dataset(
-                restricted_source(source),
+                source,
                 root / "dataset",
                 encoding=ENCODING_R1_PUBLIC_CALL,
             )

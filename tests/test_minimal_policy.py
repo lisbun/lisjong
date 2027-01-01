@@ -4,6 +4,7 @@ import unittest
 
 from lisjong.policies import MinimalPolicy
 from lisjong.policy_contract.action import (
+    AnkanAction,
     ChiAction,
     DiscardAction,
     PassAction,
@@ -72,6 +73,14 @@ class MinimalPolicyTest(unittest.TestCase):
         chosen = self.policy.choose_action(_decision(discard, tsumo))
 
         self.assertEqual(chosen, tsumo)
+
+    def test_chooses_discard_over_kan(self) -> None:
+        ankan = AnkanAction(actor=Seat.SEAT_0, tiles=(MANZU_4,) * 4)
+        discard = DiscardAction(actor=Seat.SEAT_0, tile=MANZU_4, tsumogiri=False)
+
+        chosen = self.policy.choose_action(_decision(ankan, discard))
+
+        self.assertEqual(chosen, discard)
 
     def test_chooses_ron_over_non_winning_action(self) -> None:
         pass_action = PassAction(actor=Seat.SEAT_0)

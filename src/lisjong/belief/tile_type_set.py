@@ -2,7 +2,7 @@
 
 有効牌等の牌種集合を、`tile_type_index()`のcanonical index（0..33）を昇順・
 重複なしに並べたtupleで表す。新しい牌種順序やbitset / 専用classは作らない
-（試作・計測の記録は`docs/kobalab-0004-belief-paijia.md` §7）。
+（試作・計測の記録はcommit `3e6f591`の`docs/kobalab-0004-belief-paijia.md` §7）。
 
 ```text
 tile type set   tuple[int, ...]   canonical index昇順・重複なし・各0..33

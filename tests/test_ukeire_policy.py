@@ -1020,54 +1020,6 @@ class UkeirePolicySpecialHandTest(unittest.TestCase):
 class PolicyGenerationTest(unittest.TestCase):
     """Policy世代が、比較可能な公開Policyとして併存することを確認する。"""
 
-    def test_every_policy_generation_stays_publicly_available(self) -> None:
-        import lisjong.policies as policies
-
-        self.assertEqual(
-            set(policies.__all__),
-            {
-                "CheapFarGuardOpenHandYakuAwareCallPolicy",
-                "ClassicalAttackLimitedMawashiPolicy",
-                "FiniteHorizonCompletionPolicy",
-                "GenbutsuDefenseFiniteHorizonHandValueAwarePolicy",
-                "GenbutsuDefenseFiniteHorizonValueAwarePolicy",
-                "GenbutsuDefenseTwoStepUkeirePolicy",
-                "HandValueAwareTwoStepUkeirePolicy",
-                "HandValueTradeoffMechanismRiichiDefensePolicy",
-                "HandValueTradeoffTargetedHonorReleasePolicy",
-                "KeitenCallPlacementAwareSpeedCallPolicy",
-                "Kobalab0004BeliefPaijiaPolicy",
-                "Kobalab0004ReferencePolicy",
-                "MechanismRiichiDefenseYakuhaiCallPolicy",
-                "MinimalPolicy",
-                "OneShantenDefensePlacementAwareSpeedCallPolicy",
-                "OpenHandYakuAwareCallPolicy",
-                "PassedTileGenbutsuPlacementAwareSpeedCallPolicy",
-                "PlacementAwareSpeedCallSuitedPaijiaTiePolicy",
-                "SingleOpenGenbutsuPlacementAwareSpeedCallPolicy",
-                "PlacementAwareSpeedCallKobalab0004BeliefPaijiaDiscardPolicy",
-                "PlacementAwareSpeedCallKobalab0004DiscardPolicy",
-                "PlacementAwareSpeedCallPolicy",
-                "AllLastPlacementParameters",
-                "AllLastPlacementRiichiResponsePolicy",
-                "AllLastPlacementRules",
-                "all_last_placement_search_space",
-                "RiichiResponseHandValueParameters",
-                "RiichiResponseHandValuePlacementAwareSpeedCallPolicy",
-                "RiichiResponseParameters",
-                "RiichiResponsePlacementAwareSpeedCallPolicy",
-                "ShantenPolicy",
-                "TargetedHonorReleaseTerminalProgressionPolicy",
-                "TerminalShantenProgressionMechanismRiichiDefensePolicy",
-                "UkeirePolicy",
-                "TwoStepUkeirePolicy",
-                "ValueAwareTwoStepUkeirePolicy",
-                "YakuhaiCallGenbutsuDefenseFiniteHorizonHandValueAwarePolicy",
-                "riichi_response_hand_value_search_space",
-                "riichi_response_search_space",
-            },
-        )
-
     def test_ukeire_policy_does_not_reuse_the_shanten_policy_error_type(self) -> None:
         """世代ごとに独立したfail closed例外を持ち、`ShantenPolicy`へ相乗りしない。"""
         from lisjong.policies.shanten import ShantenPolicyError

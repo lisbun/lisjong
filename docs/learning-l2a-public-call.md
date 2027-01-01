@@ -1,5 +1,9 @@
 # L2a後続：公開解析値をR1へ明示する限定開発比較（#326）
 
+> この比較の実行（`l2a_public_call_experiment`）のコードとテストは、実験の終了後に`main`から削除した。必要な時は削除前のcommit [`3e6f591`](https://github.com/lisbun/lisjong/tree/3e6f591b26a2193e0ea82b3ff6f144fa6bbeb7fe) を使う。
+
+encoding `r1-public-call`の定義とテストは残している。
+
 ## 状態と位置付け
 
 前段の#324で門前Chiの模倣が汎化しなかった（門前teacher-Chi recall TRAIN 679/699、SELECT 21/93）。

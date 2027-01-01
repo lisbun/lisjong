@@ -1,5 +1,7 @@
 # 鳴き時の打点proxyと直後の本番打牌の整合診断（Issue #348）
 
+> 解析API（`speed_call_analysis`）のコードとテストは、実験の終了後に`main`から削除した。必要な時は削除前のcommit [`3e6f591`](https://github.com/lisbun/lisjong/tree/3e6f591b26a2193e0ea82b3ff6f144fa6bbeb7fe) を使う。
+
 親: [#297](https://github.com/lisbun/lisjong/issues/297)、
 [project #84](https://github.com/lisbun/lisjong-project/issues/84)。
 H4（鳴き）の次の仮説を具体化するための有限の診断であり、Policyの挙動は変えない。
@@ -130,6 +132,6 @@ R4は受入が同じ3枚で、massの差は約0.15%しかないが、proxyは5�
   計画を別途固定し、実際に打牌が変わる頻度と速度 / 打点tradeoffを確認してから、候補仕様・identity・
   S1/S2予算を決める
 - 限定shadow（Arena #533 call-value-shadow-v1）用に、本診断の比較量をproduction-ownedな解析APIへ
-  移した（#350、[解析API](call-value-shadow-analysis-api.md)）。本testは診断記録として維持する
+  移した（#350、[解析API](https://github.com/lisbun/lisjong/blob/3e6f591b26a2193e0ea82b3ff6f144fa6bbeb7fe/docs/call-value-shadow-analysis-api.md)）。本testは診断記録として維持する
 - R4のように速度差がごく小さいままproxyが大きく下がる局面と、R2 / R3のように受入1枚と
   ドラ1枚を交換する局面は性質が違う。shadowではこの2つを分けて数えるのがよい
