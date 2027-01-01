@@ -93,10 +93,16 @@ jobs:
       - name: Verify locked CPU PyTorch
         run: python -c "import torch; assert torch.__version__ == '2.13.0+cpu'; assert not torch.cuda.is_available()"
 
-      - name: Run tests with the ML runtime present
+      # The full suite runs once, in `quality`. This job covers the files that
+      # mention torch, so a new torch test is picked up without editing a list.
+      - name: Run the tests that use the ML runtime
         env:
           LISJONG_REQUIRE_NATIVE: "1"
-        run: python -m unittest discover -s tests -v --durations 30
+          PYTHONPATH: tests
+        run: |
+          modules="$(grep -l torch tests/test_*.py | xargs -n1 basename -s .py)"
+          test -n "$modules" && echo "$modules"
+          python -m unittest -v --durations 30 $modules
 
   reference-validation:
     name: reference validation
@@ -222,7 +228,8 @@ jobs:
 
   native-backend:
     # Issue #213 / #216: install the prebuilt wheel into a clean Amazon Linux
-    # 2023 container that has no C or Rust compiler and run the full suite. The
+    # 2023 container that has no C or Rust compiler and run the tests of the
+    # native calculations and their users (the full suite runs in `quality`). The
     # wheel is installed binary-only from the local file, so an incompatible
     # wheel fails instead of falling back to a source build. The Python/Rust
     # comparison step was removed with the Python backend (Issue #346).
@@ -266,7 +273,14 @@ jobs:
           /opt/venv/bin/python -m pip install --disable-pip-version-check .
           test "$(/opt/venv/bin/python -c 'import _lisjong_native; print(_lisjong_native.SOURCE_REVISION)')" = "$GITHUB_SHA"
 
-      - name: Run full test suite (native backend by default)
+      - name: Run the tests of the native calculations
         env:
           LISJONG_REQUIRE_NATIVE: "1"
-        run: /opt/venv/bin/python -m unittest discover -s tests -v --durations 30
+          PYTHONPATH: tests
+        run: |
+          modules="$(cd tests && ls test_native_*.py test_shanten*.py \
+            test_structural_*.py test_evaluate_discards.py \
+            test_hand_evaluation_scoring.py test_l2a_runtime_compat.py \
+            test_deal_in_*.py test_recorded_discards.py \
+            test_placement_aware_speed_call_policy.py | sed 's/\.py$//')"
+          /opt/venv/bin/python -m unittest -v --durations 30 $modules
