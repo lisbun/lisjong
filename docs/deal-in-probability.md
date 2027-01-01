@@ -1,6 +1,6 @@
-# 放銃率の定義と正解作成
+# 放銃率の定義・正解・モデル
 
-[lisbun/lisjong#421](https://github.com/lisbun/lisjong/issues/421) の設計のうち、定義・出力の型・公開情報の規則・正解作成（段階0）の仕様。**モデルの学習・予測と精度の測定は未実装。** 精度や棋力への効果は主張しない。
+[lisbun/lisjong#421](https://github.com/lisbun/lisjong/issues/421) の、定義・出力の型・公開情報の規則・正解作成・モデル・学習と判定の仕様。**本学習と精度の判定はまだ行っておらず、採用したモデルはない。** 精度や棋力への効果は主張しない。
 
 対象は「判断者がこの1打で牌tを切ったら、相手1人にロンされる確率」。相手はロンできる時に必ずロンすると仮定する。局末までに放銃する確率ではなく、複数の相手の合計を「誰かに放銃する率」として扱わない。
 
@@ -8,9 +8,13 @@
 |---|---|---|
 | `lisjong.deal_in.estimate` | 待ち形・点数帯の定義、出力の型 | 扱わない |
 | `lisjong.deal_in.rules` | 公開情報による0と提供状態、予測から出力への組立て | 扱わない |
+| `lisjong.deal_in.features` | モデルの入力、切れる牌、比較対象の牌の分類 | 扱わない |
+| `lisjong.deal_in.network` | モデルと保存形式（PyTorch） | 扱わない |
 | `lisjong.deal_in.truth` | 正解作成。学習と採点だけが使う | 使う |
+| `lisjong.deal_in.examples` | 牌譜から学習・採点用の行を作る | 使う |
+| `lisjong.deal_in.training` / `scoring` | 行の読み込みと学習／比較対象・採点・合否（PyTorch） | 正解だけ使う |
 
-`estimate` / `rules` は、`truth`・既存の正解module・`lisjong.learning` を間接的にも読み込まない（自動テストで検出する）。このため `lisjong.belief` の正解builderの再exportは、参照された時だけ読み込む。
+`estimate` / `rules` / `features` / `network` は、`truth`・`examples`・既存の正解module・`lisjong.learning` を間接的にも読み込まない（自動テストで検出する）。このため `lisjong.belief` の正解builderの再exportは、参照された時だけ読み込む。
 
 ## 定義（`deal-in-next-discard-v1`）
 
@@ -65,8 +69,33 @@
 | 加槓の候補 | `CHANKAN_UNSUPPORTED`。打牌の放銃率で代用しない |
 | 全て見えていて手牌にもない牌 | `TILE_UNAVAILABLE` |
 
-「配牌のまま」の判定には `opponent_activity` の行動の事実だけを使い、回線落ちの推定は使わない。手出し・鳴き・立直・欠測があれば通常の予測に戻る。公開状態と食い違う集計は拒否する。この状態の局面は、学習と通常の精度評価から除き、件数を記録する（学習側の実装時に行う）。
+「配牌のまま」の判定には `opponent_activity` の行動の事実だけを使い、回線落ちの推定は使わない。手出し・鳴き・立直・欠測があれば通常の予測に戻る。公開状態と食い違う集計は拒否する。この状態の局面は、学習と精度評価から除き、件数を記録する。
 
 残りのツモの数は `remaining_draws` で、公開された打牌と副露から数える。`PolicyInput.round.live_wall_tiles_remaining` は作る側によって起点が70と84に分かれるため、放銃率の規則とモデルの入力には使わない。
 
 呼び出せるのは自席の打牌判断だけ。立直後に通った牌の扱いは [立直者への確定安全牌](riichi-safe-tiles.md) の前提に従う。
+
+## モデル（`deal-in-model-v1`）
+
+入力は `deal-in-public-features-v1`（`FEATURE_NAMES` の順の整数列）。自分の手牌、見えていない枚数、ドラ、4人の河（手出し・ツモ切り別、6打目まで・以後別）と副露、宣言牌、通った牌、局面と相手の行動の集計を使う。相手の手牌・裏ドラ・見逃しの事実・名前を渡す引数はない。
+
+全結合の網1つで、聴牌（1）、牌種別の待ち形（34×6）、牌・待ち形別の点数帯（37×5×7）を出す。残り枚数から成立しない待ち形は、合計を1にする前に除く。`DealInModel.predict` の結果を `estimate_opponent_deal_in` に渡す。
+
+保存は `manifest.json` と `weights.f32` だけで、定義・大きさ・hashが違えば読み込みを拒否する。
+
+## 学習と判定
+
+条件と合格基準は[実行票 v2](https://github.com/lisbun/lisjong/issues/421#issuecomment-8273681220)を正本とし、`tools/deal_in_experiment.py` に固定した。引数で変えられるのは場所と並列数だけ。
+
+```text
+build   日次ZIP → 行（rows.u8 / rons.bin / index.json）
+train   6回の学習 → 網とreport.json
+freeze  候補の選択、組の境界、比較対象の表、sourceのhash → 凍結file
+judge   凍結したモデルをFINALの行で1回だけ判定
+```
+
+- 1行は「ある打牌の判断での、相手1人」（`deal-in-rows-v1`）。規則で確実に0の牌と存在し得ない牌は、0ではなく「除く」とする。規則が0とした牌や成立しないとした待ち形が正解に現れたら、作成全体を止める。
+- 採点の対象は、規則を適用した後の値のうち、判断者が実際に切れて、確実な0でない牌だけ。立直成立後はツモ牌だけ、チー・ポンの直後は喰い替えになる牌を除く。
+- 行は作成時のsourceのhashを持ち、sourceを変えたら作り直す。FINALの日が凍結より後でなければ判定しない。
+- `--rehearsal` はTRAINの先頭100対局で全工程を試す。SELECTは読まず、出力は本番に使えない。
+- `PYTHONPATH=src` で実行する。Linuxが必要（使用メモリの記録）。牌譜・行・重みはGitに入れない。

@@ -1,0 +1,167 @@
+"""牌譜から、学習・採点用の行を作る。相手の実手牌（`truth`）を使うので推論へ渡さない。
+
+1行は「ある打牌の判断での、相手1人」。`ROW_COLUMNS`の順に並べた固定長のbyte列で、
+先頭が`features.encode`の入力、残りが正解と採点用の印。ロンできる牌の待ち形と点数帯は
+別の表（`RON_ROW`）にし、行番号で結び付ける。
+"""
+
+import hashlib
+import struct
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from lisjong.belief.canonical_axes import tile_type_index
+from lisjong.deal_in.estimate import BAND_COUNT, DEAL_IN_TILES
+from lisjong.deal_in.features import (
+    FEATURE_COUNT,
+    TILE_TYPES,
+    discardable_tiles,
+    encode,
+    layer_index,
+    shape_masks,
+    tile_classes,
+    turn_band_index,
+)
+from lisjong.deal_in.rules import certain_ron_illegal_tile_types, opening_hand_unchanged
+from lisjong.deal_in.truth import deal_in_truth
+from lisjong.records.discards import recorded_discards
+
+ROW_DEFINITION = "deal-in-rows-v1"
+EXCLUDED = 255
+"""規則で確実に0、または存在し得ない牌。学習からも採点からも除く。"""
+
+_WIDTHS = (
+    ("features", FEATURE_COUNT),
+    ("round", 1),
+    ("opponent", 1),
+    ("layer", 1),
+    ("turn_band", 1),
+    ("dealer", 1),  # 相手が親か
+    ("tenpai", 1),
+    ("label", 34),  # 0=ロン不可、1〜5=待ち形、255=除く
+    ("possible", 34),  # 成立し得る待ち形のbit
+    ("discardable", 34),  # 実際に切れて、確実な0でない牌種
+    ("tile_class", 34),
+    ("discardable37", 37),  # 同じ条件の、赤5を分けた行
+)
+
+
+def _columns() -> tuple[dict[str, tuple[int, int]], int]:
+    columns, offset = {}, 0
+    for name, width in _WIDTHS:
+        columns[name] = (offset, offset + width)
+        offset += width
+    return columns, offset
+
+
+ROW_COLUMNS, ROW_WIDTH = _columns()
+
+RON_FIELDS = 2 + 2 * BAND_COUNT
+"""ロンできる牌1つのfloat32: 37行の番号、待ち形、帯の確率×7、帯の確率×点数×7。"""
+RON_ROW = struct.Struct(f"<q{RON_FIELDS}f")
+"""先頭は、その対局の中での行番号。"""
+
+
+class RowContradiction(Exception):
+    """規則と正解の食い違い。読めない対局とは区別し、作成全体を止める。"""
+
+
+@dataclass(frozen=True, slots=True)
+class GameRows:
+    """1対局分。`skipped_opening`は、配牌のままの相手として除いた行数。"""
+
+    rows: bytes
+    rons: bytes
+    row_count: int
+    skipped_opening: int
+
+
+def decision_selected(game_id: str, event_index: int, salt: str, keep: int) -> bool:
+    """打牌判断を`1/keep`だけ、正解を見ずに選ぶ。"""
+    if keep == 1:
+        return True
+    digest = hashlib.sha256(f"{salt}:{game_id}:{event_index}".encode()).digest()
+    return int.from_bytes(digest[:8]) % keep == 0
+
+
+def game_rows(
+    events: Iterable[object], game_id: str, *, salt: str = "", keep: int = 1
+) -> GameRows:
+    """1対局を行にする。正解と規則が矛盾すれば`RowContradiction`にする。"""
+    rows, rons = bytearray(), bytearray()
+    count = skipped = 0
+    for discard in recorded_discards(events):
+        if not decision_selected(game_id, discard.event_index, salt, keep):
+            continue
+        public = discard.policy_input
+        playable = discardable_tiles(public)
+        for state, activity in zip(
+            discard.full_states, discard.activities, strict=True
+        ):
+            opponent = state.opponent
+            if opening_hand_unchanged(public, opponent, activity):
+                skipped += 1
+                continue
+            zeros = certain_ron_illegal_tile_types(
+                public, opponent, history_complete=activity.gaps == 0
+            )
+            truth = deal_in_truth(state)
+            possible = shape_masks(public, opponent)
+            label = bytearray([EXCLUDED]) * len(TILE_TYPES)
+            for index, row in enumerate(truth.rows):
+                tile_type = row.tile.tile_type
+                position = tile_type_index(tile_type)
+                if row.shape is None:
+                    if row.available and tile_type not in zeros:
+                        label[position] = 0
+                    continue
+                if tile_type in zeros:
+                    raise RowContradiction("a certain zero tile can be ronned")
+                if not possible[position] >> (row.shape - 1) & 1:
+                    raise RowContradiction("an impossible wait shape occurred")
+                label[position] = int(row.shape)
+                rons += RON_ROW.pack(
+                    count,
+                    index,
+                    int(row.shape),
+                    *map(float, row.bands),
+                    *map(float, row.band_points),
+                )
+            counted = {tile for tile in playable if tile.tile_type not in zeros}
+            types = {tile.tile_type for tile in counted}
+            if any(label[tile_type_index(t)] == EXCLUDED for t in types):
+                raise RowContradiction("a discardable tile has no truth")
+            rows += encode(public, opponent, activity, zeros)
+            rows += bytes(
+                (
+                    discard.round_index,
+                    int(opponent),
+                    layer_index(public, opponent),
+                    turn_band_index(public),
+                    opponent == state.dealer_seat,
+                    truth.tenpai,
+                )
+            )
+            rows += label
+            rows += possible
+            rows += bytes(tile_type in types for tile_type in TILE_TYPES)
+            rows += tile_classes(public, opponent, zeros)
+            rows += bytes(tile in counted for tile in DEAL_IN_TILES)
+            count += 1
+    if len(rows) != count * ROW_WIDTH:
+        raise RowContradiction("row width mismatch")
+    return GameRows(bytes(rows), bytes(rons), count, skipped)
+
+
+__all__ = [
+    "EXCLUDED",
+    "ROW_COLUMNS",
+    "ROW_DEFINITION",
+    "ROW_WIDTH",
+    "RON_FIELDS",
+    "RON_ROW",
+    "GameRows",
+    "RowContradiction",
+    "decision_selected",
+    "game_rows",
+]

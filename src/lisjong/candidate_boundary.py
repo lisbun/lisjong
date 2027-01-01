@@ -79,6 +79,7 @@ FORBIDDEN_LISJONG_MODULES = (
     "lisjong.belief.exact_wait_ground_truth",
     "lisjong.belief.riichi_ron_label",
     "lisjong.belief.ron_legal_ground_truth",
+    "lisjong.deal_in.examples",
     "lisjong.deal_in.truth",
     "lisjong.learning",
 )
