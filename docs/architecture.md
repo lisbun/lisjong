@@ -393,6 +393,12 @@ exact / player-safe informationとlearned uncertaintyを混同しない。physic
 待ち形は放銃専用の5分類で、`HandBelief`の7形とは相互に変換しない。
 モデルの学習・予測は未実装。[放銃率の定義](deal-in-probability.md)を正本とする。
 
+## `records`
+
+`lisjong.records`は、MJAI形式の牌譜を読み、各時点で本人から見える状態を復元する。
+牌譜は全員の手牌を含むため、予測とPolicyのコードからは読み込まない。
+[牌譜の復元](record-restoration.md)を正本とする。
+
 ## `action_vocabulary`
 
 `lisjong.action_vocabulary`は、stable `InternalAction` semantic identityとmodel-facing fixed vocabularyの対応を所有する。
