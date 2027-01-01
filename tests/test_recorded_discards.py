@@ -4,8 +4,11 @@ import unittest
 
 from record_fixtures import (
     all_action_families_game,
+    ankan,
     chi,
     dahai,
+    daiminkan,
+    dora,
     pon,
     reach,
     reach_accepted,
@@ -212,6 +215,90 @@ class LastDiscardTests(unittest.TestCase):
         self.assertEqual(records[-1].policy_input.round.live_wall_tiles_remaining, 0)
         with self.assertRaises(MjaiReplayError):
             list(recorded_discards([*events, *turn(2, "P")]))
+
+
+class RiichiLabRuleTests(unittest.TestCase):
+    """記録元のRiichiLabに合わせた規則（標準ルールと違う点を含む）。"""
+
+    def test_yakuless_missed_tile_also_gives_temporary_furiten(self) -> None:
+        # 席1は9sをポンし、2m（役なし）と白の双ポンで待つ。
+        waiting = hand("2m 2m P P 9s 9s 4p 5p 6p 7p 8p 9p 1s")
+        others = [
+            hand("1p 1p 2p 4p 6p 7m 9m 1s 6s E S W N"),
+            waiting,
+            hand("1m 4m 8m 8m 3p 5p 8p 7s 8s E F F C"),
+            hand("5m 5m 9m 2p 6p 9p 1s 6s S W N F C"),
+        ]
+        events = [
+            start_kyoku(hands=others),
+            *turn(0, "9s"),
+            pon(1, 0, "9s", ["9s", "9s"]),
+            dahai(1, "1s"),
+            *turn(2, "2m"),
+            *turn(3, "E"),
+            *turn(0, "S"),
+            *turn(1, "C"),
+            *turn(2, "W"),
+        ]
+        records = list(recorded_discards(events))
+        white = tile_from_mjai("P").tile_type
+        found = []
+        for recorded in (records[2], records[3], records[4], records[6]):
+            state = next(s for s in recorded.full_states if s.opponent == Seat.SEAT_1)
+            truth = deal_in_truth(state)
+            found.append(
+                any(
+                    r.shape is not None and r.tile.tile_type == white
+                    for r in truth.rows
+                )
+            )
+        self.assertEqual(found, [True, False, False, True])
+
+    def test_last_discard_after_a_rinshan_draw_is_last(self) -> None:
+        events = [start_kyoku(hands=[FILLER, hand("C C C") + WAITING[3:], *HANDS[2:]])]
+        # 枚数だけを確かめるため、同じ牌のツモ切りで残り1枚まで進める。
+        for index in range(68):
+            events.extend(turn(index % 4, "P"))
+        events += [tsumo(0, "C"), dahai(0, "C", tsumogiri=True)]
+        events += [
+            daiminkan(1, 0, "C", ["C", "C", "C"]),
+            tsumo(1, "N"),
+            dahai(1, "N", tsumogiri=True),
+        ]
+        recorded = last(events)
+        self.assertEqual(recorded.policy_input.round.live_wall_tiles_remaining, 0)
+        self.assertTrue(all(state.is_last_discard for state in recorded.full_states))
+
+    def test_kan_dora_revealed_after_the_choice_is_only_in_the_truth(self) -> None:
+        hands = [FILLER, hand("C C C") + WAITING[3:], *HANDS[2:]]
+        events = [
+            start_kyoku(hands=hands),
+            *turn(0, "C"),
+            daiminkan(1, 0, "C", ["C", "C", "C"]),
+            tsumo(1, "N"),
+            dora("3p"),
+            dahai(1, "N", tsumogiri=True),
+            *turn(2, "W"),
+        ]
+        _, kan_discard, following = recorded_discards(events)
+        new = tile_from_mjai("3p")
+        self.assertNotIn(new, kan_discard.policy_input.round.dora_indicators)
+        for state in kan_discard.full_states:
+            self.assertEqual(state.dora_indicators[-1], new)
+        self.assertEqual(following.policy_input.round.dora_indicators[-1], new)
+
+    def test_ankan_dora_revealed_before_the_draw_is_visible(self) -> None:
+        hands = [hand("1p 1p 1p") + FILLER[3:], *HANDS[1:]]
+        events = [
+            start_kyoku(hands=hands),
+            tsumo(0, "1p"),
+            ankan(0, ["1p", "1p", "1p", "1p"]),
+            dora("3p"),
+            tsumo(0, "N"),
+            dahai(0, "N", tsumogiri=True),
+        ]
+        dora_tiles = last(events).policy_input.round.dora_indicators
+        self.assertEqual(dora_tiles[-1], tile_from_mjai("3p"))
 
 
 class InformationBoundaryTests(unittest.TestCase):

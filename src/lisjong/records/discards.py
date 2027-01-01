@@ -4,13 +4,14 @@
 相手の実手牌と見逃しの事実を含み、正解作成だけに使う。どちらも、その打牌より前の
 記録だけから作る。
 
-見逃しによる振聴・一発・河底の条件は`lisjong-engine`の`project-standard-v1`に合わせる。
+記録元のRiichiLabに合わせ、次の2点は`lisjong-engine`の`project-standard-v1`と違う。
+役がない当たり牌が通っても同巡の振聴にし、嶺上ツモの後の最後の打牌も河底にする。
 """
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-from lisjong.belief.canonical_axes import tile_type_from_index, wind_for_seat
+from lisjong.belief.canonical_axes import tile_type_from_index
 from lisjong.belief.exact_wait_ground_truth import exact_hand_belief_with_waits
 from lisjong.belief.opponent_activity import (
     Action,
@@ -18,13 +19,9 @@ from lisjong.belief.opponent_activity import (
     Event,
     opponent_activity,
 )
-from lisjong.belief.ron_legal_ground_truth import (
-    MissedRonState,
-    RonSeatContext,
-    actual_ron_is_legal,
-)
+from lisjong.belief.ron_legal_ground_truth import MissedRonState, RonSeatContext
 from lisjong.deal_in.truth import DealInFullState
-from lisjong.hand_evaluation.scoring import RiichiStatus, WinSituation
+from lisjong.hand_evaluation.scoring import RiichiStatus
 from lisjong.policy_contract import (
     OwnHandState,
     PlayerPublicState,
@@ -54,6 +51,15 @@ _CALLS = frozenset(
 _KANS = frozenset(
     {VisibleEventKind.DAIMINKAN, VisibleEventKind.ANKAN, VisibleEventKind.KAKAN}
 )
+_DECISION_OPENERS = frozenset(
+    {
+        VisibleEventKind.SELF_DRAW,
+        VisibleEventKind.OPPONENT_DRAW,
+        VisibleEventKind.CHI,
+        VisibleEventKind.PON,
+    }
+)
+"""この直後に、行為者が打牌を選ぶ記録。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,9 +94,8 @@ class _Round:
             RonSeatContext(MissedRonState.NONE, RiichiStatus.NONE, False) for _ in Seat
         ]
         self.activity_events: list[Event] = []
-        self.rinshan_due = False
-        self.drawn_from_rinshan = False
         self.waits: list[tuple[object, frozenset[TileType]] | None] = [None] * 4
+        self.seen_dora_count = 1
         self._apply(visible)
 
     def _apply(self, visible: tuple[VisibleEvent, ...]) -> None:
@@ -110,9 +115,6 @@ class _Round:
             )
         return remaining
 
-    def _is_last_discard(self) -> bool:
-        return self.remaining == 0 and not self.drawn_from_rinshan
-
     def _record_activity(self, seat: Seat, action: Action, order: int) -> None:
         self.activity_events.append(Event(order, seat, action))
 
@@ -130,33 +132,18 @@ class _Round:
             cached = self.waits[seat] = (key, waits)
         return cached[1]
 
-    def _record_missed_rons(
-        self, source: Seat, tile: Tile, situation: WinSituation
-    ) -> None:
-        """この牌でロンできる席を振聴にする。ロンすれば局が終わるので影響しない。"""
-        rivers = self.view.discards
+    def _record_missed_rons(self, source: Seat, tile: Tile) -> None:
+        """この牌を待つ席を振聴にする。役の有無は問わない。
+
+        ロンすれば局が終わるので影響しない。立直者の待ちには必ず役がある。
+        """
         for seat in Seat:
             if seat == source or tile.tile_type not in self._waits_of(seat):
                 continue
-            state, context = self.states[seat], self.contexts[seat]
-            if not actual_ron_is_legal(
-                state.own_concealed_tiles,
-                state.own_melds,
-                tuple(discard.tile for discard in rivers[seat]),
-                context,
-                winning_tile=tile,
-                seat_wind=wind_for_seat(seat, self.start.dealer_seat),
-                prevailing_wind=self.start.prevailing_wind,
-                situation=situation,
-            ):
-                continue
+            riichi = self.contexts[seat].riichi_status is not RiichiStatus.NONE
             self._set_context(
                 seat,
-                missed=(
-                    MissedRonState.TEMPORARY
-                    if context.riichi_status is RiichiStatus.NONE
-                    else MissedRonState.RIICHI
-                ),
+                missed=MissedRonState.RIICHI if riichi else MissedRonState.TEMPORARY,
             )
 
     def _set_context(self, seat: Seat, *, missed=None, riichi=None, ippatsu=None):
@@ -174,8 +161,7 @@ class _Round:
     def apply(self, visible: tuple[VisibleEvent, ...], order: int) -> None:
         kind, actor = visible[0].kind, visible[0].actor
         if kind is VisibleEventKind.KAKAN:
-            self._record_missed_rons(actor, visible[0].tile, WinSituation.CHANKAN)
-        last_discard = kind is VisibleEventKind.DISCARD and self._is_last_discard()
+            self._record_missed_rons(actor, visible[0].tile)
         if kind is VisibleEventKind.REACH_DECLARED:
             view = self.view
             self.double_riichi[actor] = not view.discards[actor] and not any(view.melds)
@@ -184,21 +170,21 @@ class _Round:
 
         if kind in (VisibleEventKind.SELF_DRAW, VisibleEventKind.OPPONENT_DRAW):
             self._clear_temporary(actor)
-            self.drawn_from_rinshan, self.rinshan_due = self.rinshan_due, False
         elif kind is VisibleEventKind.DISCARD:
-            self._after_discard(visible[0], last_discard, order)
+            self._after_discard(visible[0], order)
         elif kind is VisibleEventKind.REACH_DECLARED:
             self._record_activity(actor, Action.REACH, order)
         elif kind is VisibleEventKind.REACH_ACCEPTED:
             self._accept_riichi(actor, order)
         elif kind in _CALLS or kind in _KANS:
             self._record_activity(actor, Action.CALL, order)
-            self.rinshan_due = kind in _KANS
             for seat in Seat:
                 if self.contexts[seat].is_ippatsu:
                     self._set_context(seat, ippatsu=False)
+        if kind in _DECISION_OPENERS:
+            self.seen_dora_count = len(self.view.dora_indicators)
 
-    def _after_discard(self, event: VisibleEvent, last: bool, order: int) -> None:
+    def _after_discard(self, event: VisibleEvent, order: int) -> None:
         seat = event.actor
         self._clear_temporary(seat)
         if self.contexts[seat].is_ippatsu:
@@ -211,10 +197,7 @@ class _Round:
         self._record_activity(seat, action, order)
         if riichi is RiichiState.DECLARED:
             self.declaration_orders[seat] = self.view.discards[seat][-1].order
-        self.drawn_from_rinshan = False
-        self._record_missed_rons(
-            seat, event.tile, WinSituation.HOUTEI if last else WinSituation.NORMAL
-        )
+        self._record_missed_rons(seat, event.tile)
 
     def _accept_riichi(self, seat: Seat, order: int) -> None:
         if self.declaration_orders[seat] is None:
@@ -237,6 +220,11 @@ class _Round:
         )
 
     def policy_input(self, seat: Seat) -> PolicyInput:
+        """打牌を選ぶ時点で本人に見える情報。
+
+        大明槓・加槓の後は「ツモ、ドラ公開、打牌」の順に記録されるが、ドラは打牌を
+        選んだ後に公開される。このため、最後のツモか鳴きまでに公開された分だけを入れる。
+        """
         snapshot = self.states[seat].snapshot(DecisionKind.TURN)
         view = snapshot.public
         return PolicyInput(
@@ -247,7 +235,7 @@ class _Round:
                 dealer_seat=snapshot.dealer_seat,
                 honba=snapshot.honba,
                 riichi_sticks=self.sticks,
-                dora_indicators=view.dora_indicators,
+                dora_indicators=view.dora_indicators[: self.seen_dora_count],
                 live_wall_tiles_remaining=self.remaining,
             ),
             players=tuple(
@@ -281,7 +269,7 @@ class _Round:
                 tuple(discard.tile for discard in river) for river in view.discards
             ),
             dora_indicators=view.dora_indicators,
-            is_last_discard=self._is_last_discard(),
+            is_last_discard=self.remaining == 0,
             context=self.contexts[opponent],
         )
 
