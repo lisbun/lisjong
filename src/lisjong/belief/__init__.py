@@ -81,10 +81,6 @@ from lisjong.belief.concealed_hand_belief import ConcealedHandBelief
 from lisjong.belief.conditional_uniform_hand_belief import (
     estimate_conditional_uniform_hand_belief,
 )
-from lisjong.belief.exact_wait_ground_truth import (
-    exact_hand_belief_with_waits,
-    exact_hand_belief_with_waits_for_own_hand_state,
-)
 from lisjong.belief.fixed_point import (
     EXPECTED_COUNT_MAX_RAW,
     PROBABILITY_MAX_RAW,
@@ -127,6 +123,27 @@ from lisjong.belief.tile_type_set import (
     sum_tile_type_values,
     tile_type_set,
 )
+
+_LAZY_GROUND_TRUTH_NAMES = frozenset(
+    {
+        "exact_hand_belief_with_waits",
+        "exact_hand_belief_with_waits_for_own_hand_state",
+    }
+)
+
+
+def __getattr__(name: str) -> object:
+    """正解builderの再exportを、参照された時だけ読み込む。
+
+    `canonical_axes`等を使うだけの推論moduleが、このpackageを経由して正解moduleを
+    読み込まないようにする（Project ADR 0014）。既存の参照方法は変わらない。
+    """
+    if name in _LAZY_GROUND_TRUTH_NAMES:
+        from lisjong.belief import exact_wait_ground_truth
+
+        return getattr(exact_wait_ground_truth, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "BASE_TILE_COUNT_MAX",
