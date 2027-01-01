@@ -56,7 +56,7 @@ lisjong ecosystem全体のrepository責務、依存方向、長期ロードマ�
 
 ## 開発の分担
 
-Heuristicと従来のAI契約・計算、既存Learning資産を維持します。今後の学習・予測もここで開発します。移行の段階は[Project #175](https://github.com/lisbun/lisjong-project/issues/175)、進行中のT1はlisjong-learningで続けます。Learning・Hybridの投資順序は[Project #155](https://github.com/lisbun/lisjong-project/issues/155)を参照してください。
+Heuristicと従来のAI契約・計算、既存Learning資産を維持します。今後の学習・予測もここで開発します。移行の段階は[Project #175](https://github.com/lisbun/lisjong-project/issues/175)。T1は完了し、lisjong-learningは履歴として残します。Learning・Hybridの投資順序は[Project #155](https://github.com/lisbun/lisjong-project/issues/155)を参照してください。
 
 ### 既存Learned Policyから得た知見
 
@@ -139,7 +139,7 @@ estimatorのaccuracy / calibrationが改善しても、それだけでPolicy str
 | Repository | 主な責務 |
 | --- | --- |
 | `lisjong` | 今後のAI開発の集約先。共通計算、牌譜の復元、学習・予測、新しい対局比較、Heuristicと既存AI契約 |
-| `lisjong-learning` | 進行中のT1。終了後は履歴 |
+| `lisjong-learning` | T1（完了）までの履歴。新規開発なし |
 | `lisjong-project` | 横断方針・採用判断 |
 | [`lisjong-engine`](https://github.com/lisbun/lisjong-engine) | 日本式立直麻雀のルール、状態遷移、合法手、round / hanchan progression |
 | [`lisjong-arena`](https://github.com/lisbun/lisjong-arena) | 過去の実験と再現、seedの記録、外部対局への接続 |
