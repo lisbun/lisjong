@@ -5,7 +5,7 @@
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 import torch
@@ -38,7 +38,8 @@ def _cells(rows: Tensor) -> Tensor:
     )
 
 
-def _chunks(rows: RowSet):
+def iterate_rows(rows: RowSet) -> Iterator[tuple[Tensor, Tensor]]:
+    """(行番号, 行)を一定の大きさずつ返す。"""
     for start in range(0, len(rows), _CHUNK):
         index = torch.arange(start, min(start + _CHUNK, len(rows)))
         yield index, rows.rows[index]
@@ -69,7 +70,7 @@ class RateTable:
         hits = torch.zeros(size, dtype=torch.float64)
         count = torch.zeros(len(CELLS), dtype=torch.float64)
         tenpai = torch.zeros(len(CELLS), dtype=torch.float64)
-        for _, batch in _chunks(rows):
+        for _, batch in iterate_rows(rows):
             cell = _cells(batch)
             count += torch.bincount(cell, minlength=len(CELLS))
             tenpai += torch.bincount(
@@ -114,7 +115,7 @@ def cell_log_losses(rows: RowSet, predict) -> Tensor:
     """区分ごとの、放銃率の対数損失の平均。`predict`は行から(行, 34)の確率を返す。"""
     total = torch.zeros(len(CELLS), dtype=torch.float64)
     count = torch.zeros(len(CELLS), dtype=torch.float64)
-    for _, batch in _chunks(rows):
+    for _, batch in iterate_rows(rows):
         used = column(batch, "discardable").bool()
         loss = _log_loss(predict(batch), _hits(batch)) * used
         cell = _cells(batch)
@@ -143,7 +144,7 @@ def selection_score(network: DealInNetwork, rows: RowSet, base: Tensor) -> float
 def _by_cell(network: DealInNetwork, rows: RowSet) -> list[tuple[Tensor, Tensor]]:
     """区分ごとの、切れる牌すべての(予測, 実際にロン可能か)。"""
     parts: list[list[tuple[Tensor, Tensor]]] = [[] for _ in CELLS]
-    for _, batch in _chunks(rows):
+    for _, batch in iterate_rows(rows):
         used = column(batch, "discardable").bool()
         cell = _cells(batch).unsqueeze(1).expand_as(used)[used]
         probability, hit = network_deal_in(network, batch)[used], _hits(batch)[used]
@@ -242,7 +243,7 @@ def statistics(
         rows.game_count * len(CELLS), _STATISTIC_COUNT, dtype=torch.float64
     )
     round_keys = []
-    for index, batch in _chunks(rows):
+    for index, batch in iterate_rows(rows):
         count = len(index)
         part = torch.zeros(count, _STATISTIC_COUNT, dtype=torch.float64)
 
@@ -465,6 +466,7 @@ __all__ = [
     "RateTable",
     "cell_log_losses",
     "group_edges",
+    "iterate_rows",
     "judge",
     "network_deal_in",
     "rank_quality",

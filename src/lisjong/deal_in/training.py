@@ -1,14 +1,11 @@
-"""`examples`の行の保存・読み込みと、`network`の学習。PyTorchが必要。
+"""`examples.write_rows`の行の読み込みと、`network`の学習。PyTorchが必要。"""
 
-行の集まりは、`rows.u8`（固定長の行）・`rons.bin`（ロンできる牌）・`index.json`
-（対局ごとの行数とhash）の3つのfile。対局の順を保つので、先頭のK対局だけを使える。
-"""
-
+import copy
 import hashlib
 import json
 import math
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,52 +20,9 @@ from lisjong.deal_in.examples import (
     ROW_COLUMNS,
     ROW_DEFINITION,
     ROW_WIDTH,
-    GameRows,
 )
 from lisjong.deal_in.features import FEATURE_DEFINITION
 from lisjong.deal_in.network import DealInNetwork
-
-
-def write_rows(
-    path: Path, games: Iterable[tuple[str, GameRows]], info: dict[str, object]
-) -> dict[str, object]:
-    """対局を渡された順に書く。既存のfolderは上書きしない。"""
-    path.mkdir()
-    entries = []
-    offset = 0
-    row_hash, ron_hash = hashlib.sha256(), hashlib.sha256()
-    with (path / "rows.u8").open("xb") as rows, (path / "rons.bin").open("xb") as rons:
-        for game_id, game in games:
-            moved = b"".join(
-                RON_ROW.pack(offset + row, *values)
-                for row, *values in RON_ROW.iter_unpack(game.rons)
-            )
-            rows.write(game.rows)
-            rons.write(moved)
-            row_hash.update(game.rows)
-            ron_hash.update(moved)
-            entries.append(
-                {
-                    "id": game_id,
-                    "rows": game.row_count,
-                    "rons": len(moved) // RON_ROW.size,
-                    "skipped_opening": game.skipped_opening,
-                }
-            )
-            offset += game.row_count
-    index = {
-        "definition": ROW_DEFINITION,
-        "features": FEATURE_DEFINITION,
-        "row_width": ROW_WIDTH,
-        "rows_sha256": row_hash.hexdigest(),
-        "rons_sha256": ron_hash.hexdigest(),
-        "info": info,
-        "games": entries,
-    }
-    with (path / "index.json").open("x", encoding="utf-8", newline="\n") as file:
-        json.dump(index, file, indent=1, sort_keys=True)
-        file.write("\n")
-    return index
 
 
 def _sha256(path: Path) -> str:
@@ -204,13 +158,15 @@ def _loss(network: DealInNetwork, rows: RowSet, index: Tensor) -> Tensor:
     return torch.stack(parts).sum()
 
 
+_AVERAGED_UPDATES = 500
+
+
 @dataclass(frozen=True, slots=True)
 class TrainingSettings:
     hidden: tuple[int, ...]
     seed: int
-    updates: int = 28_000
+    updates: int = 14_000
     evaluate_every: int = 1_400
-    patience: int = 3
     batch: int = 4_096
     learning_rate: float = 0.001
 
@@ -225,6 +181,7 @@ def train(
 ) -> tuple[DealInNetwork, list[dict[str, object]]]:
     """学習し、`evaluate`が最も小さかった時点の網と経過を返す。
 
+    学習率は余弦の形で下げる。評価して返すのは、直近の重みをならした移動平均の網。
     `deadline`は`time.monotonic()`の時刻。過ぎたら、または値が有限でなければ止める。
     """
     torch.manual_seed(settings.seed)
@@ -235,27 +192,38 @@ def train(
     optimizer = torch.optim.Adam(
         network.parameters(), lr=settings.learning_rate, fused=True
     )
+    schedule = torch.optim.lr_scheduler.LambdaLR(
+        optimizer,
+        lambda done: 0.5 * (1 + math.cos(math.pi * done / settings.updates)) + 0.01,
+    )
+    averaged = copy.deepcopy(network)
     size = min(settings.batch, len(rows))
     batches: list[Tensor] = []
     history: list[dict[str, object]] = []
-    best, best_state, waited, total = math.inf, None, 0, 0.0
+    best, best_state, total = math.inf, None, 0.0
     for update in range(1, settings.updates + 1):
         if not batches:
             shuffled = torch.randperm(len(rows), generator=order)
             batches = [b for b in shuffled.split(size) if len(b) == size]
-        network.train()
         # 行番号の順に読むと、fileの読み込みが速い。学習の結果は順番によらない。
         loss = _loss(network, rows, batches.pop().sort().values)
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
+        schedule.step()
+        with torch.no_grad():
+            torch._foreach_lerp_(
+                list(averaged.parameters()),
+                list(network.parameters()),
+                1 / min(update, _AVERAGED_UPDATES),
+            )
         total += float(loss.detach())
         if time.monotonic() > deadline:
             raise TimeoutError("the training time limit was exceeded")
         if update % settings.evaluate_every and update != settings.updates:
             continue
-        network.eval()
-        score = evaluate(network)
+        averaged.eval()
+        score = evaluate(averaged)
         since = (update - 1) % settings.evaluate_every + 1
         record = {"update": update, "train_loss": total / since, "select": score}
         if not (math.isfinite(score) and math.isfinite(total)):
@@ -264,15 +232,11 @@ def train(
         log(record)
         total = 0.0
         if score < best:
-            best, waited = score, 0
-            best_state = {k: v.clone() for k, v in network.state_dict().items()}
-        else:
-            waited += 1
-            if waited >= settings.patience:
-                break
-    network.load_state_dict(best_state)
-    network.eval()
-    return network, history
+            best = score
+            best_state = {k: v.clone() for k, v in averaged.state_dict().items()}
+    averaged.load_state_dict(best_state)
+    averaged.eval()
+    return averaged, history
 
 
 __all__ = [
@@ -282,5 +246,4 @@ __all__ = [
     "column",
     "load_rows",
     "train",
-    "write_rows",
 ]

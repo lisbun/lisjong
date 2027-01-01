@@ -10,6 +10,7 @@ Issue lisbun/lisjong#421。仕様は`docs/deal-in-probability.md`を正本とす
 - `examples`: 牌譜から学習・採点用の行を作る。`truth`を使う
 - `training`: 行の読み込みと学習。PyTorchが必要
 - `scoring`: 比較対象、採点、合否の判定。PyTorchが必要
+- `calibration`: 区分ごとの補正の係数を決める。PyTorchが必要
 
 このpackageからは何も再exportしない。`truth`は`estimate`だけを共有し、推論側
 （`estimate` / `rules` / `features` / `network`）は`truth`も既存の正解moduleも、

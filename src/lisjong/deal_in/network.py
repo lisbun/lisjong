@@ -1,7 +1,8 @@
 """放銃率の予測モデルと保存形式。PyTorch（`ml` extra）が必要。
 
-公開情報だけから、聴牌確率・牌種別の待ち形・牌と待ち形別の点数帯を1つの全結合網で出す。
-隠れ層なし（`hidden=()`）は比較用の線形モデルになる。正解を扱うmoduleは読み込まない。
+公開情報だけから、聴牌確率・牌種別の待ち形・牌と待ち形別の点数帯を1つの網で出す。
+採用しているのは隠れ層なし（`hidden=()`）の線形モデル。区分（層×巡目）を入力から求めて
+加え、出力の高さと広がりを区分ごとに補正する。正解を扱うmoduleは読み込まない。
 
 保存形式は`manifest.json`と`weights.f32`（little-endian float32）だけで、callableや
 pickleを保存・復元しない。版・大きさ・hashが違えば読み込みを拒否する。
@@ -28,8 +29,11 @@ from lisjong.deal_in.estimate import (
 from lisjong.deal_in.features import (
     FEATURE_COUNT,
     FEATURE_DEFINITION,
+    FEATURE_NAMES,
     FEATURE_SCALES,
+    LAYERS,
     TILE_TYPES,
+    TURN_BANDS,
     encode,
     shape_masks,
 )
@@ -37,22 +41,51 @@ from lisjong.deal_in.rules import DealInPrediction, certain_ron_illegal_tile_typ
 from lisjong.policy_contract.policy_input import PolicyInput
 from lisjong.policy_contract.seat import Seat
 
-MODEL_SCHEMA = "deal-in-model-v1"
+MODEL_SCHEMA = "deal-in-model-v2"
+CELL_COUNT = len(LAYERS) * len(TURN_BANDS)
+"""区分の数。番号は「層の番号×3＋巡目の番号」。"""
 SHAPE_COUNT = len(DealInShape)
 _TILES = len(TILE_TYPES)
 _ROWS = len(DEAL_IN_TILES)
 _SHAPE_OUTPUTS = _TILES * (SHAPE_COUNT + 1)
 _BAND_OUTPUTS = _ROWS * SHAPE_COUNT * BAND_COUNT
+_RIICHI, _OPEN_MELDS, _TURN = (
+    FEATURE_NAMES.index(name) for name in ("target_riichi", "target_open_melds", "turn")
+)
+
+
+def feature_cells(features: Tensor) -> Tensor:
+    """入力の行から区分の番号を求める。`layer_index`・`turn_band_index`と同じ分け方。"""
+    melds = features[:, _OPEN_MELDS].long()
+    layer = torch.where(melds == 0, 4, melds.clamp(max=3))
+    layer = torch.where(features[:, _RIICHI] > 0, 0, layer)
+    turn = features[:, _TURN].long()
+    return layer * len(TURN_BANDS) + (turn > 6).long() + (turn > 12).long()
+
+
+def shift_shapes(log: Tensor, values: Tensor) -> Tensor:
+    """待ち形の対数確率(…, 6)を補正する。合計は1、成立しない待ち形は0のまま。
+
+    `values`は待ち形1〜5の加算値と、全体に掛ける値。
+    """
+    possible = log.isfinite()
+    scaled = log.masked_fill(~possible, 0.0) * values[..., SHAPE_COUNT:]
+    moved = scaled[..., 1:] + values[..., :SHAPE_COUNT]
+    scaled = torch.cat([scaled[..., :1], moved], dim=-1)
+    return scaled.masked_fill(~possible, -torch.inf).log_softmax(-1)
 
 
 class DealInNetwork(nn.Module):
-    """入力は`features.encode`のbyte列（uint8）。出力はすべて対数オッズ。"""
+    """入力は`features.encode`のbyte列（uint8）。
+
+    `embed`の出力の末尾`CELL_COUNT`個は区分のone-hotで、補正の選択に使う。
+    """
 
     def __init__(self, hidden: tuple[int, ...]) -> None:
         super().__init__()
         self.hidden = tuple(hidden)
         layers: list[nn.Module] = []
-        width = FEATURE_COUNT
+        width = FEATURE_COUNT + CELL_COUNT
         for size in self.hidden:
             layers += [nn.Linear(width, size), nn.ReLU()]
             width = size
@@ -63,24 +96,53 @@ class DealInNetwork(nn.Module):
         self.register_buffer(
             "scale", 1.0 / torch.tensor(FEATURE_SCALES), persistent=False
         )
+        # 区分ごとの補正。聴牌は(加算, 倍率)、待ち形は(加算×5, 倍率)、点数帯は加算×7。
+        self.calibrated = False
+        self.register_buffer(
+            "tenpai_calibration", torch.tensor([[0.0, 1.0]] * CELL_COUNT)
+        )
+        self.register_buffer(
+            "shape_calibration",
+            torch.tensor([[0.0] * SHAPE_COUNT + [1.0]] * CELL_COUNT),
+        )
+        self.register_buffer("band_calibration", torch.zeros(CELL_COUNT, BAND_COUNT))
 
     def embed(self, features: Tensor) -> Tensor:
-        return self.body(features.float() * self.scale)
+        cells = nn.functional.one_hot(feature_cells(features), CELL_COUNT).float()
+        values = torch.cat([features.float() * self.scale, cells], dim=1)
+        return torch.cat([self.body(values), cells], dim=1)
+
+    @staticmethod
+    def cells(hidden: Tensor) -> Tensor:
+        return hidden[:, -CELL_COUNT:].argmax(1)
 
     def tenpai_logits(self, hidden: Tensor) -> Tensor:
-        return self.tenpai(hidden).squeeze(-1)
+        logits = self.tenpai(hidden[:, :-CELL_COUNT]).squeeze(-1)
+        if not self.calibrated:
+            return logits
+        values = self.tenpai_calibration[self.cells(hidden)].double()
+        return logits.double() * values[:, 1] + values[:, 0]
 
     def shape_log_probabilities(self, hidden: Tensor, possible: Tensor) -> Tensor:
         """(行, 34, 6)。成立しない待ち形を除いてから合計を1にする。"""
-        logits = self.shapes(hidden).view(-1, _TILES, SHAPE_COUNT + 1)
+        logits = self.shapes(hidden[:, :-CELL_COUNT]).view(-1, _TILES, SHAPE_COUNT + 1)
         bits = torch.arange(SHAPE_COUNT)
         allowed = (possible.unsqueeze(-1).int() >> bits) & 1 == 1
         allowed = torch.cat([torch.ones_like(allowed[..., :1]), allowed], dim=-1)
-        return logits.masked_fill(~allowed, -torch.inf).log_softmax(-1)
+        log = logits.masked_fill(~allowed, -torch.inf).log_softmax(-1)
+        if not self.calibrated:
+            return log
+        values = self.shape_calibration[self.cells(hidden)].double()
+        return shift_shapes(log.double(), values.unsqueeze(1))
 
     def band_logits(self, hidden: Tensor) -> Tensor:
         """(行, 37, 待ち形5, 点数帯7)。"""
-        return self.bands(hidden).view(-1, _ROWS, SHAPE_COUNT, BAND_COUNT)
+        logits = self.bands(hidden[:, :-CELL_COUNT])
+        logits = logits.view(-1, _ROWS, SHAPE_COUNT, BAND_COUNT)
+        if not self.calibrated:
+            return logits
+        values = self.band_calibration[self.cells(hidden)].double()
+        return logits.double() + values.view(-1, 1, 1, BAND_COUNT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,22 +180,32 @@ class DealInModel:
         )
 
 
+def _stored(network: DealInNetwork) -> list[Tensor]:
+    return [
+        *network.parameters(),
+        network.tenpai_calibration,
+        network.shape_calibration,
+        network.band_calibration,
+    ]
+
+
 def _weights_bytes(network: DealInNetwork) -> bytes:
     values = array.array("f")
-    for parameter in network.parameters():
-        values.extend(parameter.detach().flatten().tolist())
+    for stored in _stored(network):
+        values.extend(stored.detach().flatten().tolist())
     if sys.byteorder == "big":
         values.byteswap()
     return values.tobytes()
 
 
-def _manifest(hidden, band_means, weights: bytes) -> dict[str, object]:
+def _manifest(hidden, calibrated, band_means, weights: bytes) -> dict[str, object]:
     return {
         "schema": MODEL_SCHEMA,
         "definition": DEAL_IN_DEFINITION,
         "features": FEATURE_DEFINITION,
         "feature_count": FEATURE_COUNT,
         "hidden": list(hidden),
+        "calibrated": calibrated,
         "band_means": [list(row) for row in band_means],
         "weights_sha256": hashlib.sha256(weights).hexdigest(),
     }
@@ -150,7 +222,7 @@ def _identity(manifest: dict[str, object]) -> str:
 def save_model(path: Path, network: DealInNetwork, band_means) -> DealInModel:
     """新しいfolderへ保存する。既存のfolderは上書きしない。"""
     weights = _weights_bytes(network)
-    manifest = _manifest(network.hidden, band_means, weights)
+    manifest = _manifest(network.hidden, network.calibrated, band_means, weights)
     path.mkdir()
     (path / "weights.f32").write_bytes(weights)
     (path / "manifest.json").write_text(_text(manifest), encoding="utf-8", newline="\n")
@@ -162,12 +234,15 @@ def load_model(path: Path) -> DealInModel:
     weights = (path / "weights.f32").read_bytes()
     try:
         hidden = tuple(manifest["hidden"])
+        calibrated = manifest["calibrated"]
         means = tuple(tuple(row) for row in manifest["band_means"])
     except (KeyError, TypeError) as error:
         raise ValueError("the model manifest is malformed") from error
     if any(type(size) is not int or size <= 0 for size in hidden):
         raise ValueError("hidden sizes must be positive integers")
-    if manifest != _manifest(hidden, means, weights):
+    if type(calibrated) is not bool:
+        raise ValueError("calibrated must be a bool")
+    if manifest != _manifest(hidden, calibrated, means, weights):
         raise ValueError("the model does not match this definition or its hash")
     if len(means) != 2:
         raise ValueError("band means must have child and dealer rows")
@@ -184,25 +259,29 @@ def load_model(path: Path) -> DealInModel:
         values.byteswap()
     flat = torch.tensor(values, dtype=torch.float32)
     network = DealInNetwork(hidden)
-    if flat.numel() != sum(p.numel() for p in network.parameters()):
+    if flat.numel() != sum(stored.numel() for stored in _stored(network)):
         raise ValueError("the weights do not match the model size")
     if not torch.isfinite(flat).all():
         raise ValueError("the weights must be finite")
     offset = 0
     with torch.no_grad():
-        for parameter in network.parameters():
-            size = parameter.numel()
-            parameter.copy_(flat[offset : offset + size].view_as(parameter))
+        for stored in _stored(network):
+            size = stored.numel()
+            stored.copy_(flat[offset : offset + size].view_as(stored))
             offset += size
+    network.calibrated = calibrated
     network.eval()
     return DealInModel(network, means, _identity(manifest))
 
 
 __all__ = [
+    "CELL_COUNT",
     "MODEL_SCHEMA",
     "SHAPE_COUNT",
     "DealInModel",
     "DealInNetwork",
+    "feature_cells",
     "load_model",
     "save_model",
+    "shift_shapes",
 ]
