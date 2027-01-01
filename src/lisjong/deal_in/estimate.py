@@ -102,6 +102,9 @@ class ZeroReason(Enum):
 
     OWN_DISCARD = "own_discard"  # 相手の河にある
     PASSED_AFTER_RIICHI = "passed_after_riichi"  # 立直の宣言牌より後に通った
+    PASSED_SINCE_LAST_DISCARD = (
+        "passed_since_last_discard"  # 相手の最後の打牌より後に通った
+    )
     NO_POSSIBLE_SHAPE = "no_possible_shape"  # 残り枚数から全ての待ち形が成立しない
     OPENING_HAND_UNCHANGED = "opening_hand_unchanged"  # 配牌から手が変わっていない
 

@@ -30,6 +30,7 @@ from lisjong.deal_in.estimate import (
     ZeroReason,
     band_lower_bounds,
 )
+from lisjong.policy_contract.meld import MeldKind
 from lisjong.policy_contract.policy_input import PolicyInput
 from lisjong.policy_contract.riichi import RiichiState
 from lisjong.policy_contract.seat import Seat
@@ -37,6 +38,7 @@ from lisjong.policy_contract.tile import TileCategory, TileType
 
 _SHAPE_COUNT = len(DealInShape)
 _INPUT_TOLERANCE = 1e-6
+_LIVE_WALL_SIZE = 70
 _TILE_INDEX = {tile: index for index, tile in enumerate(DEAL_IN_TILES)}
 _ORPHANS = tuple(
     TileType(category, rank)
@@ -150,10 +152,41 @@ def opening_hand_unchanged(
     return True
 
 
+def remaining_draws(policy_input: PolicyInput) -> int:
+    """自席の打牌判断の時点で、あと何枚ツモれるか（嶺上ツモも1枚と数える）。0なら河底。
+
+    `live_wall_tiles_remaining`は作る側によって起点が70と84に分かれるため使わず、
+    公開された打牌と副露から数える。これから切る1枚を含む打牌の数から、ツモらずに
+    切ったチー・ポンを引き、切らずにツモった暗槓を足すとツモの数になる。大明槓は
+    嶺上ツモと打牌が1つずつ、加槓は元のポンと嶺上ツモが打ち消し合うので影響しない。
+    """
+    draws = 1
+    for player in policy_input.players:
+        draws += len(player.discards)
+        for meld in player.melds:
+            if meld.kind in (MeldKind.CHI, MeldKind.PON):
+                draws -= 1
+            elif meld.kind is MeldKind.ANKAN:
+                draws += 1
+    if not 0 < draws <= _LIVE_WALL_SIZE:
+        raise ValueError("public discards and melds do not match a discard decision")
+    return _LIVE_WALL_SIZE - draws
+
+
 def certain_ron_illegal_tile_types(
-    policy_input: PolicyInput, opponent: Seat
+    policy_input: PolicyInput, opponent: Seat, *, history_complete: bool
 ) -> dict[TileType, ZeroReason]:
-    """ルール上ロンされない牌種と根拠。相手の河と、立直の宣言牌より後に通った牌。"""
+    """ルール上ロンされない牌種と根拠。
+
+    - 相手の河にある牌
+    - 立直者: 宣言牌より後に通った牌
+    - 立直していない相手: その相手の最後の打牌より後に他家が切って通った牌。手牌は
+      その時から変わっていないので、ロンできたなら同巡の振聴、役がなかったなら今も
+      役がない。河底の役が新しく付く最後の打牌だけは除く。
+
+    3つ目は、打牌が1つ欠けただけで誤った0になる。`history_complete`は打牌と副露の
+    記録に欠落がないことを呼び出し側が示す値で、Falseなら3つ目を使わない。
+    """
     zeros = {
         discard.tile.tile_type: ZeroReason.OWN_DISCARD
         for discard in policy_input.players[int(opponent)].discards
@@ -162,6 +195,19 @@ def certain_ron_illegal_tile_types(
         if player.riichi_seat == opponent:
             for tile_type in player.passed_tile_types:
                 zeros.setdefault(tile_type, ZeroReason.PASSED_AFTER_RIICHI)
+    target = policy_input.players[int(opponent)]
+    if (
+        history_complete
+        and target.riichi is RiichiState.NONE
+        and remaining_draws(policy_input) > 0
+    ):
+        last = max((discard.order for discard in target.discards), default=-1)
+        for player in policy_input.players:
+            for discard in player.discards:
+                if discard.order > last:
+                    zeros.setdefault(
+                        discard.tile.tile_type, ZeroReason.PASSED_SINCE_LAST_DISCARD
+                    )
     return zeros
 
 
@@ -232,13 +278,17 @@ def estimate_opponent_deal_in(
         raise TypeError("candidates must contain only DealInCandidate")
 
     player = policy_input.players[int(opponent)]
-    zeros = certain_ron_illegal_tile_types(policy_input, opponent)
     undetermined = (
         isinstance(prediction, PredictionUnavailable)
         and prediction.status is DealInStatus.UNDETERMINED
     )
     unchanged = (
         opening_hand_unchanged(policy_input, opponent, activity) and not undetermined
+    )
+    zeros = certain_ron_illegal_tile_types(
+        policy_input,
+        opponent,
+        history_complete=activity.gaps == 0 and not undetermined,
     )
     inventory = derive_remaining_tile_inventory(policy_input)
     has_melds = bool(player.melds)
@@ -324,4 +374,5 @@ __all__ = [
     "estimate_opponent_deal_in",
     "opening_hand_unchanged",
     "possible_shapes",
+    "remaining_draws",
 ]
