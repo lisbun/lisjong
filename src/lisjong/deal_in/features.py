@@ -171,15 +171,17 @@ def discardable_tiles(policy_input: PolicyInput) -> frozenset[Tile]:
     )
 
 
-def shape_masks(policy_input: PolicyInput, opponent: Seat) -> bytes:
-    """34牌種ごとの、残り枚数から成立し得る待ち形1〜5のbit（形1が最下位）。"""
+def shape_masks(
+    policy_input: PolicyInput, opponent: Seat, zeros: Mapping[TileType, ZeroReason]
+) -> bytes:
+    """34牌種ごとの、ロンされ得る待ち形1〜5のbit（`possible_shapes`。形1が最下位）。"""
     counts = derive_remaining_tile_inventory(policy_input).remaining_tile_counts
     has_melds = bool(policy_input.players[int(opponent)].melds)
     return bytes(
         sum(
             allowed << bit
             for bit, allowed in enumerate(
-                possible_shapes(tile_type, counts, has_melds=has_melds)
+                possible_shapes(tile_type, counts, has_melds=has_melds, zeros=zeros)
             )
         )
         for tile_type in TILE_TYPES

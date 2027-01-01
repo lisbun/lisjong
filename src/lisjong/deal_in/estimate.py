@@ -105,7 +105,9 @@ class ZeroReason(Enum):
     PASSED_SINCE_LAST_DISCARD = (
         "passed_since_last_discard"  # 相手の最後の打牌より後に通った
     )
-    NO_POSSIBLE_SHAPE = "no_possible_shape"  # 残り枚数から全ての待ち形が成立しない
+    NO_POSSIBLE_SHAPE = (
+        "no_possible_shape"  # 残り枚数と両面の振聴から、全ての待ち形があり得ない
+    )
     OPENING_HAND_UNCHANGED = "opening_hand_unchanged"  # 配牌から手が変わっていない
 
     @property

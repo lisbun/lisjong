@@ -141,7 +141,7 @@ class EncodeTests(unittest.TestCase):
             encode(recorded.policy_input, Seat.SEAT_1, recorded.activities[1], {})
 
     def test_impossible_shapes_follow_the_visible_tiles(self) -> None:
-        masks = shape_masks(last(self.EVENTS).policy_input, Seat.SEAT_1)
+        masks = shape_masks(last(self.EVENTS).policy_input, Seat.SEAT_1, {})
         # 字牌は双ポンと単騎（国士を含む）だけ。1mは低い側・双ポン・単騎。
         self.assertEqual(masks[index("N")], 0b11000)
         self.assertEqual(masks[index("1m")], 0b11010)

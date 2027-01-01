@@ -161,7 +161,7 @@ class DealInModel:
             policy_input, opponent, history_complete=activity.gaps == 0
         )
         features = encode(policy_input, opponent, activity, zeros)
-        possible = shape_masks(policy_input, opponent)
+        possible = shape_masks(policy_input, opponent, zeros)
         with torch.no_grad():
             hidden = self.network.embed(torch.tensor([list(features)]).byte())
             tenpai = self.network.tenpai_logits(hidden).double().sigmoid()

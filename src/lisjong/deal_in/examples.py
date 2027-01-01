@@ -29,9 +29,9 @@ from lisjong.deal_in.rules import certain_ron_illegal_tile_types, opening_hand_u
 from lisjong.deal_in.truth import deal_in_truth
 from lisjong.records.discards import recorded_discards
 
-ROW_DEFINITION = "deal-in-rows-v1"
+ROW_DEFINITION = "deal-in-rows-v2"
 EXCLUDED = 255
-"""規則か残り枚数で確実に0、または存在し得ない牌。学習からも採点からも除く。"""
+"""規則（残り枚数と振聴）で確実に0、または存在し得ない牌。学習からも採点からも除く。"""
 
 _WIDTHS = (
     ("features", FEATURE_COUNT),
@@ -42,7 +42,7 @@ _WIDTHS = (
     ("dealer", 1),  # 相手が親か
     ("tenpai", 1),
     ("label", 34),  # 0=ロン不可、1〜5=待ち形、255=除く
-    ("possible", 34),  # 成立し得る待ち形のbit
+    ("possible", 34),  # ロンされ得る待ち形のbit
     ("discardable", 34),  # 実際に切れて、確実な0でない牌種
     ("tile_class", 34),
     ("discardable37", 37),  # 同じ条件の、赤5を分けた行
@@ -109,7 +109,7 @@ def game_rows(
                 public, opponent, history_complete=activity.gaps == 0
             )
             truth = deal_in_truth(state)
-            possible = shape_masks(public, opponent)
+            possible = shape_masks(public, opponent, zeros)
             label = bytearray([EXCLUDED]) * len(TILE_TYPES)
             for index, row in enumerate(truth.rows):
                 tile_type = row.tile.tile_type

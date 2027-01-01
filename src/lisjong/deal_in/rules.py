@@ -5,7 +5,7 @@
 """
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 
 from lisjong.belief.canonical_axes import red_five_index, tile_type_index
@@ -212,10 +212,25 @@ def certain_ron_illegal_tile_types(
 
 
 def possible_shapes(
-    tile_type: TileType, remaining_tile_counts: Sequence[int], *, has_melds: bool
+    tile_type: TileType,
+    remaining_tile_counts: Sequence[int],
+    *,
+    has_melds: bool,
+    zeros: Container[TileType],
 ) -> tuple[bool, ...]:
-    """待ち形1〜5が、判断者から見た残り枚数の上で成立し得るか。河や筋は使わない。"""
+    """待ち形1〜5で、ロンされることがあり得るか。
+
+    判断者から見た残り枚数と、両面の反対側の牌の振聴で決める。両面は必ず両側の牌を
+    待つので、反対側が確実にロンされない牌（`zeros`、`certain_ron_illegal_tile_types`
+    の結果）なら、こちら側もロンされない。例: 6mが相手の河にあれば、78mの9mは0。
+    辺張・嵌張・双ポン・単騎は残る。
+    """
     support = wait_shape_support(tile_type, remaining_tile_counts)
+
+    def ryanmen_furiten(step: int) -> bool:
+        other = tile_type.rank + step
+        return 1 <= other <= 9 and TileType(tile_type.category, other) in zeros
+
     kokushi = False
     if not has_melds and tile_type in _ORPHANS:
         # 国士無双の聴牌は、待ち牌以外の12種を持ち、13枚目は幺九牌のどれか。
@@ -227,8 +242,10 @@ def possible_shapes(
         own = remaining_tile_counts[tile_type_index(tile_type)]
         kokushi = min(others) >= 1 and (own >= 1 or max(others) >= 2)
     return (
-        support.ryanmen_high_side or (support.penchan and tile_type.rank == 3),
-        support.ryanmen_low_side or (support.penchan and tile_type.rank == 7),
+        (support.ryanmen_high_side and not ryanmen_furiten(-3))
+        or (support.penchan and tile_type.rank == 3),
+        (support.ryanmen_low_side and not ryanmen_furiten(3))
+        or (support.penchan and tile_type.rank == 7),
         support.kanchan,
         support.shanpon,
         support.tanki or kokushi,
@@ -321,7 +338,10 @@ def estimate_opponent_deal_in(
             return CandidateDealIn(candidate, DealInStatus.TILE_UNAVAILABLE)
         tile_type = candidate.tile.tile_type
         possible = possible_shapes(
-            tile_type, inventory.remaining_tile_counts, has_melds=has_melds
+            tile_type,
+            inventory.remaining_tile_counts,
+            has_melds=has_melds,
+            zeros=zeros,
         )
         zero = zeros.get(tile_type)
         if zero is None and not any(possible):
