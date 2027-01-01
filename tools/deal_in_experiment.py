@@ -51,7 +51,7 @@ THREADS = 8
 # 実行票の上限（作成は合計3時間、FINALは採点も含めて1時間、ディスクは合計20 GB）の配分。
 BUILD_SECONDS = {"TRAIN": 9000, "SELECT": 1800, "FINAL": 3000}
 FINAL_SECONDS = 3600
-ROW_BYTES = {"TRAIN": 10 * 10**9, "SELECT": 25 * 10**8, "FINAL": 75 * 10**8}
+ROW_BYTES = {"TRAIN": 85 * 10**8, "SELECT": 25 * 10**8, "FINAL": 90 * 10**8}
 MEMORY_GB = 12.0
 
 
