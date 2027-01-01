@@ -30,6 +30,7 @@ from lisjong.deal_in.examples import (
     GameRows,
     decision_selected,
     game_rows,
+    write_rows,
 )
 from lisjong.deal_in.features import (
     FEATURE_COUNT,
@@ -50,6 +51,7 @@ if HAS_TORCH:
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import deal_in_experiment as experiment
+    import deal_in_rows as rows_tool
 
 
 def hand(text: str) -> list[str]:
@@ -240,7 +242,7 @@ class TorchTestCase(unittest.TestCase):
 
     def rows(self, games: int = 6, name: str = "rows", first: int = 0):
         path = self.folder / name
-        training.write_rows(
+        write_rows(
             path,
             ((f"g{i}", synthetic_game(i)) for i in range(first, first + games)),
             {},
@@ -296,7 +298,7 @@ class NetworkTests(TorchTestCase):
         """採点で使う確率・点数帯・期待失点が、規則を通した出力と一致する。"""
         events = sample_events()
         path = self.folder / "real"
-        training.write_rows(path, [("game", game_rows(events, "game"))], {})
+        write_rows(path, [("game", game_rows(events, "game"))], {})
         rows = training.load_rows(path)
         net = network.DealInNetwork((16,))
         net.calibrated = True
@@ -660,30 +662,119 @@ class ScoringTests(TorchTestCase):
 class ExperimentTests(TorchTestCase):
     def test_games_are_nested_and_even_over_days(self) -> None:
         days = [(day, [f"{day}-{i}" for i in range(50)]) for day in "abc"]
-        picked = experiment.select_games(days, "TRAIN", 40)
-        self.assertEqual(picked[:10], experiment.select_games(days, "TRAIN", 10))
+        picked = rows_tool.select_games(days, "TRAIN", 40)
+        self.assertEqual(picked[:10], rows_tool.select_games(days, "TRAIN", 10))
         counts = [sum(day == d for day, _ in picked) for d in "abc"]
         self.assertEqual(counts, [14, 13, 13])
         with self.assertRaises(SystemExit):
-            experiment.select_games(days, "TRAIN", 151)
+            rows_tool.select_games(days, "TRAIN", 151)
 
     def test_calibration_games_follow_the_selection_games(self) -> None:
         days = [(day, [f"{day}-{i}" for i in range(50)]) for day in "abc"]
-        with mock.patch.dict(experiment.GAMES, SELECT=10, CAL=40):
-            select = experiment.picked_games(days, "SELECT")
-            cal = experiment.picked_games(days, "CAL")
+        with mock.patch.dict(rows_tool.GAMES, SELECT=10, CAL=40):
+            select = rows_tool.picked_games(days, "SELECT")
+            cal = rows_tool.picked_games(days, "CAL")
         self.assertEqual((len(select), len(cal)), (10, 40))
-        self.assertEqual(select + cal, experiment.select_games(days, "SELECT", 50))
+        self.assertEqual(select + cal, rows_tool.select_games(days, "SELECT", 50))
+
+    def test_cal_rows_remember_where_they_start(self) -> None:
+        before = rows_tool.row_rules("CAL")
+        with mock.patch.dict(rows_tool.GAMES, SELECT=1_001):
+            self.assertNotEqual(rows_tool.row_rules("CAL"), before)
+            self.assertEqual(rows_tool.row_rules("CAL")["skip"], 1_001)
+
+    def test_formal_rows_need_the_list_of_used_games(self) -> None:
+        path = self.folder / "2026-12-26.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            index = {"date": "2026-12-26", "games": []}
+            archive.writestr("games.json", json.dumps(index))
+        out = ["--out", str(self.folder / "final")]
+        with self.assertRaisesRegex(SystemExit, "--exclude is required"):
+            experiment.main(["build", "--use", "FINAL", *out, str(path)])
+
+    @unittest.skipUnless(sys.platform == "linux", "the tool records Linux usage")
+    def test_formal_steps_reject_swapped_rows(self) -> None:
+        def write(name, first, use, excluded=("used",)):
+            return self.write(name, first, use, rehearsal=False, excluded=excluded)
+
+        train, select = write("train", 0, "TRAIN"), write("select", 10, "SELECT")
+        cal, runs = write("cal", 20, "CAL"), self.folder / "runs"
+        freeze = self.folder / "freeze.json"
+        settings = training.TrainingSettings((), 1, updates=2, evaluate_every=1)
+        with mock.patch.object(experiment, "_settings", return_value=settings):
+            experiment.main(
+                ["train", "--train", str(train), "--select", str(select)]
+                + ["--out", str(runs)]
+            )
+
+        def run_freeze(**changes: Path) -> None:
+            paths = {"train": train, "select": select, "cal": cal} | changes
+            options = [x for k, v in paths.items() for x in (f"--{k}", str(v))]
+            experiment.main(
+                ["freeze", *options, "--runs", str(runs), "--out", str(freeze)]
+            )
+
+        for message, changes in (
+            ("other SELECT rows", {"select": write("select-b", 30, "SELECT")}),
+            ("other TRAIN rows", {"train": write("train-b", 40, "TRAIN")}),
+            ("SELECT and CAL overlap", {"cal": write("cal-b", 13, "CAL")}),
+            ("different excluded", {"cal": write("cal-c", 20, "CAL", ("x",))}),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(SystemExit, message):
+                run_freeze(**changes)
+        self.assertFalse(freeze.exists())
+        run_freeze()
+
+        def judge(rows: Path) -> None:
+            experiment.main(
+                ["judge", "--freeze", str(freeze), "--runs", str(runs)]
+                + ["--freeze-sha256", experiment.sha256(freeze)]
+                + ["--rows", str(rows), "--out", str(self.folder / "result.json")]
+            )
+
+        for message, rows in (
+            ("different excluded", write("final-a", 50, "FINAL", ("x",))),
+            ("overlaps the development", write("final-b", 22, "FINAL")),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(SystemExit, message):
+                judge(rows)
+        final = write("final", 60, "FINAL")
+        marks = [freeze.with_suffix(x) for x in (".started", ".judged")]
+        with experiment._start(*marks, ""):
+            with self.assertRaisesRegex(SystemExit, "another judgement"):
+                judge(final)
+        judge(final)
+
+    @unittest.skipUnless(sys.platform == "linux", "the tool records Linux usage")
+    def test_a_game_used_elsewhere_is_never_judged(self) -> None:
+        rows = self.write("rows", 0, excluded=("g2",))
+        frozen = {
+            "rehearsal": True,
+            "sources": experiment._source_hashes(),
+            "excluded_ids": ["g2"],
+        }
+        freeze = self.folder / "freeze.json"
+        freeze.write_text(json.dumps(frozen))
+        with self.assertRaisesRegex(SystemExit, "used elsewhere"):
+            experiment.main(
+                ["judge", "--rehearsal", "--freeze", str(freeze), "--runs", "x"]
+                + ["--freeze-sha256", experiment.sha256(freeze)]
+                + ["--rows", str(rows), "--out", str(self.folder / "r.json")]
+            )
 
     def test_rows_outlive_learning_changes_only(self) -> None:
-        original = experiment._text
-        for name, changed in (("network", {"learning"}), ("features", {"lisjong"})):
+        original = rows_tool.read_text_bytes
+        for name, changed in (
+            ("network", {"learning"}),
+            ("features", {"lisjong"}),
+            ("deal_in_rows", {"rows_tool"}),
+        ):
             before = experiment._source_hashes()
 
             def text(path: Path, name=name) -> bytes:
                 return original(path) + b"#" * (path.stem == name)
 
-            with mock.patch.object(experiment, "_text", text):
+            with mock.patch.object(rows_tool, "read_text_bytes", text):
                 after = experiment._source_hashes()
             self.assertEqual({k for k in before if before[k] != after[k]}, changed)
 
@@ -694,26 +785,35 @@ class ExperimentTests(TorchTestCase):
         entry = Path(_lisjong_native.__file__)
         files = entry.parent.iterdir() if entry.name == "__init__.py" else [entry]
         library = next(p for p in files if p.suffix in (".so", ".pyd"))
-        original = experiment._sha256
+        original = rows_tool.sha256
 
         def changed(path: Path) -> str:
             return "0" * 64 if path == library else original(path)
 
-        with mock.patch.object(experiment, "_sha256", changed):
+        with mock.patch.object(rows_tool, "sha256", changed):
             after = experiment._source_hashes()
         self.assertEqual({k for k in before if before[k] != after[k]}, {"native"})
 
-    def write(self, name: str, first: int, use: str = "TRAIN") -> Path:
+    def write(
+        self,
+        name: str,
+        first: int,
+        use: str = "TRAIN",
+        *,
+        rehearsal: bool = True,
+        excluded: tuple[str, ...] = (),
+    ) -> Path:
         path = self.folder / name
         info = {
             "use": use,
-            "rehearsal": True,
-            "sources": experiment._row_sources(),
-            "rules": experiment._row_rules(use),
+            "rehearsal": rehearsal,
+            "excluded_ids": list(excluded),
+            "sources": rows_tool.row_sources(),
+            "rules": rows_tool.row_rules(use),
             "zips": {},
         }
         games = ((f"g{i}", synthetic_game(i)) for i in range(first, first + 4))
-        training.write_rows(path, games, info)
+        write_rows(path, games, info)
         (path / "summary.json").write_text(json.dumps({"seconds": 1}))
         return path
 
@@ -730,7 +830,7 @@ class ExperimentTests(TorchTestCase):
         def judge(data: Path, out: str) -> None:
             experiment.main(
                 ["judge", "--rehearsal", "--freeze", str(freeze), "--runs", str(runs)]
-                + ["--freeze-sha256", experiment._sha256(freeze)]
+                + ["--freeze-sha256", experiment.sha256(freeze)]
                 + ["--rows", str(data), "--out", str(self.folder / out)]
             )
 
@@ -749,7 +849,7 @@ class ExperimentTests(TorchTestCase):
     @unittest.skipUnless(sys.platform == "linux", "the tool records Linux usage")
     def test_unreadable_games_are_recorded_and_limited(self) -> None:
         zips = []
-        for number, day in enumerate(experiment.DAYS["TRAIN"]):
+        for number, day in enumerate(rows_tool.DAYS["TRAIN"]):
             path = self.folder / f"{day}.zip"
             games = [str(uuid.UUID(int=number * 10 + i)) for i in range(2)]
             with zipfile.ZipFile(path, "w") as archive:
@@ -776,8 +876,8 @@ class ExperimentTests(TorchTestCase):
             experiment.main(["build", "--rehearsal", *options, "--", *zips])
             return path
 
-        with mock.patch.dict(experiment.GAMES, TRAIN=20):
-            with mock.patch.object(experiment, "UNREADABLE_LIMIT", 0.5):
+        with mock.patch.dict(rows_tool.GAMES, TRAIN=20):
+            with mock.patch.object(rows_tool, "UNREADABLE_LIMIT", 0.5):
                 path = build("loose")
             with self.assertRaisesRegex(SystemExit, "unreadable games"):
                 build("strict")
@@ -788,7 +888,7 @@ class ExperimentTests(TorchTestCase):
         # 一覧にある対局は、選ぶ前に除く。
         listed = self.folder / "used.jsonl"
         listed.write_text(json.dumps({"game_id": str(uuid.UUID(int=0))}) + "\n")
-        with mock.patch.dict(experiment.GAMES, TRAIN=19):
+        with mock.patch.dict(rows_tool.GAMES, TRAIN=19):
             path = build("excluded", "--exclude", str(listed))
         summary = json.loads((path / "summary.json").read_text())
         self.assertEqual((summary["games"], summary["excluded"]), (19, 1))
@@ -800,10 +900,10 @@ class ExperimentTests(TorchTestCase):
             training.TrainingSettings((), 421_001, 14_000, 1_400, 4_096, 0.001),
         )
         self.assertEqual(
-            experiment.GAMES,
+            rows_tool.GAMES,
             {"TRAIN": 16_000, "SELECT": 1_000, "CAL": 4_000, "FINAL": 4_000},
         )
-        self.assertEqual(experiment.DAYS["FINAL"], ("2026-12-26",))
+        self.assertEqual(rows_tool.DAYS["FINAL"], ("2026-12-26",))
 
 
 if __name__ == "__main__":

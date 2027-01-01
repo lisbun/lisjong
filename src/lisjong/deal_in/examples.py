@@ -6,14 +6,17 @@
 """
 
 import hashlib
+import json
 import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 from lisjong.belief.canonical_axes import tile_type_index
 from lisjong.deal_in.estimate import BAND_COUNT, DEAL_IN_TILES
 from lisjong.deal_in.features import (
     FEATURE_COUNT,
+    FEATURE_DEFINITION,
     TILE_TYPES,
     discardable_tiles,
     encode,
@@ -158,6 +161,52 @@ def game_rows(
     return GameRows(bytes(rows), bytes(rons), count, skipped)
 
 
+def write_rows(
+    path: Path, games: Iterable[tuple[str, GameRows]], info: dict[str, object]
+) -> dict[str, object]:
+    """対局を渡された順に書く。既存のfolderは上書きしない。
+
+    `rows.u8`（固定長の行）・`rons.bin`（ロンできる牌）・`index.json`（対局ごとの行数と
+    hash）の3つのfileになる。
+    """
+    path.mkdir()
+    entries = []
+    offset = 0
+    row_hash, ron_hash = hashlib.sha256(), hashlib.sha256()
+    with (path / "rows.u8").open("xb") as rows, (path / "rons.bin").open("xb") as rons:
+        for game_id, game in games:
+            moved = b"".join(
+                RON_ROW.pack(offset + row, *values)
+                for row, *values in RON_ROW.iter_unpack(game.rons)
+            )
+            rows.write(game.rows)
+            rons.write(moved)
+            row_hash.update(game.rows)
+            ron_hash.update(moved)
+            entries.append(
+                {
+                    "id": game_id,
+                    "rows": game.row_count,
+                    "rons": len(moved) // RON_ROW.size,
+                    "skipped_opening": game.skipped_opening,
+                }
+            )
+            offset += game.row_count
+    index = {
+        "definition": ROW_DEFINITION,
+        "features": FEATURE_DEFINITION,
+        "row_width": ROW_WIDTH,
+        "rows_sha256": row_hash.hexdigest(),
+        "rons_sha256": ron_hash.hexdigest(),
+        "info": info,
+        "games": entries,
+    }
+    with (path / "index.json").open("x", encoding="utf-8", newline="\n") as file:
+        json.dump(index, file, indent=1, sort_keys=True)
+        file.write("\n")
+    return index
+
+
 __all__ = [
     "EXCLUDED",
     "ROW_COLUMNS",
@@ -169,4 +218,5 @@ __all__ = [
     "RowContradiction",
     "decision_selected",
     "game_rows",
+    "write_rows",
 ]
