@@ -385,6 +385,14 @@ wait未提供ならronも未提供とし、constructorが各slotの`ron_legal_ra
 
 exact / player-safe informationとlearned uncertaintyを混同しない。physical conservationを壊すbeliefを黙って正常値として扱わない。
 
+## `deal_in`
+
+`lisjong.deal_in`は、この1打で相手1人に即時に放銃する確率の定義・出力の型（`estimate`）、
+公開情報だけの規則と組立て（`rules`）、相手の実手牌からの正解作成（`truth`）を所有する。
+`estimate` / `rules`は`truth`と既存の正解moduleを間接的にも読み込まない。
+待ち形は放銃専用の5分類で、`HandBelief`の7形とは相互に変換しない。
+モデルの学習・予測は未実装。[放銃率の定義](deal-in-probability.md)を正本とする。
+
 ## `action_vocabulary`
 
 `lisjong.action_vocabulary`は、stable `InternalAction` semantic identityとmodel-facing fixed vocabularyの対応を所有する。

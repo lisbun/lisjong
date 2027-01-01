@@ -1,0 +1,314 @@
+"""公開情報だけによる放銃率の規則と、モデルの予測から出力への組立て。
+
+入力は判断者から見える`PolicyInput`と公開行動の集計だけで、相手の実手牌を渡す引数を
+持たない。`truth`と既存の正解moduleは、間接的にも読み込まない。
+"""
+
+import math
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from lisjong.belief.canonical_axes import red_five_index, tile_type_index
+from lisjong.belief.opponent_activity import Activity
+from lisjong.belief.riichi_safe_tiles import derive_riichi_safe_tiles
+from lisjong.belief.tile_conservation import (
+    TileConservationResult,
+    derive_remaining_tile_inventory,
+)
+from lisjong.belief.wait_shape_support import wait_shape_support
+from lisjong.deal_in.estimate import (
+    BAND_COUNT,
+    DEAL_IN_TILES,
+    ZERO_PROBABILITIES,
+    CandidateDealIn,
+    CandidateKind,
+    DealInCandidate,
+    DealInProbabilities,
+    DealInShape,
+    DealInStatus,
+    OpponentDealIn,
+    ZeroReason,
+    band_lower_bounds,
+)
+from lisjong.policy_contract.policy_input import PolicyInput
+from lisjong.policy_contract.riichi import RiichiState
+from lisjong.policy_contract.seat import Seat
+from lisjong.policy_contract.tile import TileCategory, TileType
+
+_SHAPE_COUNT = len(DealInShape)
+_INPUT_TOLERANCE = 1e-6
+_TILE_INDEX = {tile: index for index, tile in enumerate(DEAL_IN_TILES)}
+_ORPHANS = tuple(
+    TileType(category, rank)
+    for category in (TileCategory.MANZU, TileCategory.PINZU, TileCategory.SOUZU)
+    for rank in (1, 9)
+) + tuple(TileType(TileCategory.HONOR, rank) for rank in range(1, 8))
+
+
+def _distribution(values: Sequence[float], count: int, name: str) -> tuple[float, ...]:
+    values = tuple(values)
+    if len(values) != count or any(type(value) is not float for value in values):
+        raise ValueError(f"{name} must have {count} float values")
+    if any(not math.isfinite(value) or value < 0.0 for value in values):
+        raise ValueError(f"{name} must be finite and non-negative")
+    total = math.fsum(values)
+    if abs(total - 1.0) > _INPUT_TOLERANCE:
+        raise ValueError(f"{name} must sum to 1")
+    return tuple(value / total for value in values)
+
+
+@dataclass(frozen=True, slots=True)
+class DealInPrediction:
+    """モデルの3つの予測。牌の並びは34牌種、点数帯だけ`DEAL_IN_TILES`の37行。
+
+    - `tenpai`: 聴牌確率
+    - `shapes[牌種]`: 聴牌時の（ロン不可, 待ち形1〜5）。合計1
+    - `bands[行][待ち形]`: その待ち形でロン可能な時の点数帯1〜7。合計1
+    - `band_mean_points`: 点数帯ごとの平均点。帯の範囲内の値
+    """
+
+    model_identity: str
+    tenpai: float
+    shapes: tuple[tuple[float, ...], ...]
+    bands: tuple[tuple[tuple[float, ...], ...], ...]
+    band_mean_points: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.model_identity, str) or not self.model_identity:
+            raise ValueError("model_identity must be a non-empty str")
+        if type(self.tenpai) is not float or not 0.0 <= self.tenpai <= 1.0:
+            raise ValueError("tenpai must be a float probability")
+        if len(self.shapes) != 34 or len(self.bands) != len(DEAL_IN_TILES):
+            raise ValueError("shapes must have 34 rows and bands must have 37 rows")
+        if any(len(row) != _SHAPE_COUNT for row in self.bands):
+            raise ValueError("bands must have one distribution for each shape")
+        means = tuple(self.band_mean_points)
+        if len(means) != BAND_COUNT or any(
+            type(mean) is not float or not math.isfinite(mean) for mean in means
+        ):
+            raise ValueError("band_mean_points must have 7 finite float values")
+        object.__setattr__(
+            self,
+            "shapes",
+            tuple(
+                _distribution(row, _SHAPE_COUNT + 1, "shapes") for row in self.shapes
+            ),
+        )
+        object.__setattr__(
+            self,
+            "bands",
+            tuple(
+                tuple(_distribution(cell, BAND_COUNT, "bands") for cell in row)
+                for row in self.bands
+            ),
+        )
+        object.__setattr__(self, "band_mean_points", means)
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionUnavailable:
+    """予測を出せないこと。未提供と判定不能を区別し、理由を必ず付ける。"""
+
+    status: DealInStatus
+    reason: str
+
+    def __post_init__(self) -> None:
+        if self.status not in (DealInStatus.NOT_PROVIDED, DealInStatus.UNDETERMINED):
+            raise ValueError("status must be NOT_PROVIDED or UNDETERMINED")
+        if not isinstance(self.reason, str) or not self.reason:
+            raise ValueError("reason must be a non-empty str")
+
+
+def opening_hand_unchanged(
+    policy_input: PolicyInput, opponent: Seat, activity: Activity
+) -> bool:
+    """相手の手が配牌のままか（局の最初から全てツモ切りか）。
+
+    `Activity.all_from_start`の事実だけを使い、回線落ちの推定（`status`）は使わない。
+    公開状態と食い違う集計は、古い・別の局のものとして拒否する。
+    """
+    if not isinstance(activity, Activity):
+        raise TypeError("activity must be an Activity")
+    if activity.opponent != opponent:
+        raise ValueError("activity belongs to another opponent")
+    if not activity.all_from_start:
+        return False
+    player = policy_input.players[int(opponent)]
+    if (
+        activity.opportunities != len(player.discards)
+        or player.melds
+        or player.riichi is not RiichiState.NONE
+        or any(not discard.tsumogiri for discard in player.discards)
+    ):
+        raise ValueError("activity contradicts the public state")
+    return True
+
+
+def certain_ron_illegal_tile_types(
+    policy_input: PolicyInput, opponent: Seat
+) -> dict[TileType, ZeroReason]:
+    """ルール上ロンされない牌種と根拠。相手の河と、立直の宣言牌より後に通った牌。"""
+    zeros = {
+        discard.tile.tile_type: ZeroReason.OWN_DISCARD
+        for discard in policy_input.players[int(opponent)].discards
+    }
+    for player in derive_riichi_safe_tiles(policy_input).by_riichi_player:
+        if player.riichi_seat == opponent:
+            for tile_type in player.passed_tile_types:
+                zeros.setdefault(tile_type, ZeroReason.PASSED_AFTER_RIICHI)
+    return zeros
+
+
+def possible_shapes(
+    tile_type: TileType, remaining_tile_counts: Sequence[int], *, has_melds: bool
+) -> tuple[bool, ...]:
+    """待ち形1〜5が、判断者から見た残り枚数の上で成立し得るか。河や筋は使わない。"""
+    support = wait_shape_support(tile_type, remaining_tile_counts)
+    kokushi = False
+    if not has_melds and tile_type in _ORPHANS:
+        # 国士無双の聴牌は、待ち牌以外の12種を持ち、13枚目は幺九牌のどれか。
+        others = [
+            remaining_tile_counts[tile_type_index(orphan)]
+            for orphan in _ORPHANS
+            if orphan != tile_type
+        ]
+        own = remaining_tile_counts[tile_type_index(tile_type)]
+        kokushi = min(others) >= 1 and (own >= 1 or max(others) >= 2)
+    return (
+        support.ryanmen_high_side or (support.penchan and tile_type.rank == 3),
+        support.ryanmen_low_side or (support.penchan and tile_type.rank == 7),
+        support.kanchan,
+        support.shanpon,
+        support.tanki or kokushi,
+    )
+
+
+def _is_available(
+    policy_input: PolicyInput,
+    inventory: TileConservationResult,
+    candidate: DealInCandidate,
+) -> bool:
+    tile = candidate.tile
+    if tile in policy_input.own_hand.concealed_tiles:
+        return True
+    remaining = inventory.remaining_tile_counts[tile_type_index(tile.tile_type)]
+    if tile.tile_type.category is TileCategory.HONOR or tile.tile_type.rank != 5:
+        return remaining > 0
+    red = inventory.remaining_red_five_counts[red_five_index(tile.tile_type.category)]
+    return red > 0 if tile.is_red else remaining - red > 0
+
+
+def estimate_opponent_deal_in(
+    policy_input: PolicyInput,
+    opponent: Seat,
+    activity: Activity,
+    candidates: Iterable[DealInCandidate],
+    prediction: DealInPrediction | PredictionUnavailable,
+    *,
+    decision_id: str,
+) -> OpponentDealIn:
+    """自席の打牌判断での、相手1人への放銃率を組み立てる。
+
+    確率は 聴牌確率 × 待ち形の確率 × 点数帯の確率 で作る。立直成立者の聴牌確率は1に
+    固定する。確実に0の牌・成立しない待ち形は0にし、減らした分を他へ配分しない。
+    """
+    if not isinstance(policy_input, PolicyInput):
+        raise TypeError("policy_input must be a PolicyInput")
+    if not isinstance(opponent, Seat):
+        raise TypeError("opponent must be a Seat")
+    if opponent == policy_input.self_seat:
+        raise ValueError("opponent must not be the deciding seat")
+    if not isinstance(prediction, (DealInPrediction, PredictionUnavailable)):
+        raise TypeError("prediction must be a prediction or PredictionUnavailable")
+    candidates = tuple(candidates)
+    if any(not isinstance(candidate, DealInCandidate) for candidate in candidates):
+        raise TypeError("candidates must contain only DealInCandidate")
+
+    player = policy_input.players[int(opponent)]
+    zeros = certain_ron_illegal_tile_types(policy_input, opponent)
+    unchanged = opening_hand_unchanged(policy_input, opponent, activity)
+    inventory = derive_remaining_tile_inventory(policy_input)
+    has_melds = bool(player.melds)
+
+    model_identity = None
+    tenpai = None
+    reason = ""
+    if unchanged:
+        status, tenpai = DealInStatus.PROVIDED, 0.0
+    elif isinstance(prediction, PredictionUnavailable):
+        status, reason = prediction.status, prediction.reason
+    else:
+        status, model_identity = DealInStatus.PROVIDED, prediction.model_identity
+        accepted = player.riichi is RiichiState.ACCEPTED
+        tenpai = 1.0 if accepted else prediction.tenpai
+        bounds = band_lower_bounds(opponent == policy_input.round.dealer_seat)
+        for mean, lower, upper in zip(
+            prediction.band_mean_points,
+            bounds,
+            bounds[1:] + (math.inf,),
+            strict=True,
+        ):
+            if not lower <= mean < upper:
+                raise ValueError("band_mean_points must lie inside each point band")
+
+    def row(candidate: DealInCandidate) -> CandidateDealIn:
+        if candidate.kind is CandidateKind.KAKAN:
+            return CandidateDealIn(candidate, DealInStatus.CHANKAN_UNSUPPORTED)
+        if not _is_available(policy_input, inventory, candidate):
+            return CandidateDealIn(candidate, DealInStatus.TILE_UNAVAILABLE)
+        tile_type = candidate.tile.tile_type
+        possible = possible_shapes(
+            tile_type, inventory.remaining_tile_counts, has_melds=has_melds
+        )
+        zero = zeros.get(tile_type)
+        if zero is None and not any(possible):
+            zero = ZeroReason.NO_POSSIBLE_SHAPE
+        if zero is None and unchanged:
+            zero = ZeroReason.OPENING_HAND_UNCHANGED
+        if zero is not None:
+            return CandidateDealIn(
+                candidate, DealInStatus.PROVIDED, ZERO_PROBABILITIES, zero
+            )
+        if status is not DealInStatus.PROVIDED:
+            return CandidateDealIn(candidate, status)
+        conditional = prediction.shapes[tile_type_index(tile_type)][1:]
+        shapes = tuple(
+            tenpai * probability if allowed else 0.0
+            for probability, allowed in zip(conditional, possible, strict=True)
+        )
+        by_shape = prediction.bands[_TILE_INDEX[candidate.tile]]
+        bands = tuple(
+            math.fsum(
+                shape * cell[band] for shape, cell in zip(shapes, by_shape, strict=True)
+            )
+            for band in range(BAND_COUNT)
+        )
+        expected = math.fsum(
+            band * mean
+            for band, mean in zip(bands, prediction.band_mean_points, strict=True)
+        )
+        return CandidateDealIn(
+            candidate,
+            DealInStatus.PROVIDED,
+            DealInProbabilities(shapes, bands, expected),
+        )
+
+    return OpponentDealIn(
+        decision_id=decision_id,
+        opponent=opponent,
+        model_identity=model_identity,
+        status=status,
+        reason=reason,
+        tenpai=tenpai,
+        candidates=tuple(row(candidate) for candidate in candidates),
+    )
+
+
+__all__ = [
+    "DealInPrediction",
+    "PredictionUnavailable",
+    "certain_ron_illegal_tile_types",
+    "estimate_opponent_deal_in",
+    "opening_hand_unchanged",
+    "possible_shapes",
+]
