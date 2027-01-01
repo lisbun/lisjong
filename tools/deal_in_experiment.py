@@ -91,6 +91,17 @@ def _source_hashes() -> dict[str, str]:
     def text(path: Path) -> bytes:
         return path.read_bytes().replace(b"\r\n", b"\n")
 
+    # 入口の`__init__.py`だけでなく、計算本体の共有ライブラリも含める。
+    entry = Path(_lisjong_native.__file__)
+    files = [entry]
+    if entry.name == "__init__.py":
+        files = sorted(p for p in entry.parent.iterdir() if p.is_file())
+    if not any(path.suffix in (".so", ".pyd") for path in files):
+        raise SystemExit("STOP: the native library was not found")
+    native = hashlib.sha256()
+    for path in files:
+        native.update(f"{path.name} {_sha256(path)}\n".encode())
+
     root = Path(lisjong.__file__).parent
     package = hashlib.sha256()
     for path in sorted(root.rglob("*.py"), key=lambda p: p.relative_to(root).parts):
@@ -99,7 +110,7 @@ def _source_hashes() -> dict[str, str]:
     return {
         "lisjong": package.hexdigest(),
         "tool": hashlib.sha256(text(Path(__file__))).hexdigest(),
-        "native": _sha256(Path(_lisjong_native.__file__)),
+        "native": native.hexdigest(),
         "python": platform.python_version(),
         "torch": torch.__version__,
     }

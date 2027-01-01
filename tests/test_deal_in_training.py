@@ -619,6 +619,22 @@ class ExperimentTests(TorchTestCase):
             # 日の確認を通った時だけ、判定を始めた印が残る。
             self.assertEqual(freeze.with_suffix(".started").exists(), started)
 
+    def test_source_hashes_cover_the_native_library(self) -> None:
+        import _lisjong_native
+
+        before = experiment._source_hashes()
+        entry = Path(_lisjong_native.__file__)
+        files = entry.parent.iterdir() if entry.name == "__init__.py" else [entry]
+        library = next(p for p in files if p.suffix in (".so", ".pyd"))
+        original = experiment._sha256
+
+        def changed(path: Path) -> str:
+            return "0" * 64 if path == library else original(path)
+
+        with mock.patch.object(experiment, "_sha256", changed):
+            after = experiment._source_hashes()
+        self.assertEqual({k for k in before if before[k] != after[k]}, {"native"})
+
     def write(self, name: str, first: int, use: str = "TRAIN") -> Path:
         path = self.folder / name
         info = {
