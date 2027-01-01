@@ -310,6 +310,28 @@ class OpeningHandTests(unittest.TestCase):
                 rows(result)[tiles("9m")[0]].zero_reason, ZeroReason.OWN_DISCARD
             )
 
+    def test_undetermined_is_not_replaced_by_the_opening_zero(self) -> None:
+        result = estimate(
+            policy_input(river=self.RIVER),
+            PredictionUnavailable(DealInStatus.UNDETERMINED, "未知の形式"),
+            observed_activity=activity(Action.TSUMOGIRI, Action.TSUMOGIRI),
+        )
+        self.assertIs(result.status, DealInStatus.UNDETERMINED)
+        self.assertEqual(result.reason, "未知の形式")
+        self.assertIsNone(result.tenpai)
+        row = rows(result)[tiles("9p")[0]]
+        self.assertIs(row.status, DealInStatus.UNDETERMINED)
+        self.assertIsNone(row.probabilities)
+        # ルール上の確実な0は、予測がなくても残す。
+        self.assertIs(rows(result)[tiles("9m")[0]].zero_reason, ZeroReason.OWN_DISCARD)
+
+    def test_opponent_who_has_not_acted_keeps_the_dealt_hand(self) -> None:
+        result = estimate(policy_input(river=()), observed_activity=activity())
+        row = rows(result)[tiles("9p")[0]]
+        self.assertIs(row.zero_reason, ZeroReason.OPENING_HAND_UNCHANGED)
+        gap = estimate(policy_input(river=()), observed_activity=activity(Action.GAP))
+        self.assertIsNone(rows(gap)[tiles("9p")[0]].zero_reason)
+
     def test_any_change_or_gap_returns_to_the_normal_prediction(self) -> None:
         pon = PublicMeld(MeldKind.PON, tiles("777z"), Seat.SEAT_3, tiles("7z")[0])
         cases = {

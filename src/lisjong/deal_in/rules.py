@@ -122,16 +122,22 @@ class PredictionUnavailable:
 def opening_hand_unchanged(
     policy_input: PolicyInput, opponent: Seat, activity: Activity
 ) -> bool:
-    """相手の手が配牌のままか（局の最初から全てツモ切りか）。
+    """相手の手が配牌のままか（局の最初から全てツモ切り、または未打牌か）。
 
-    `Activity.all_from_start`の事実だけを使い、回線落ちの推定（`status`）は使わない。
+    行動の事実だけを使い、回線落ちの推定（`status`）は使わない。
     公開状態と食い違う集計は、古い・別の局のものとして拒否する。
     """
     if not isinstance(activity, Activity):
         raise TypeError("activity must be an Activity")
     if activity.opponent != opponent:
         raise ValueError("activity belongs to another opponent")
-    if not activity.all_from_start:
+    not_acted = (
+        activity.opportunities == 0
+        and activity.forced == 0
+        and activity.gaps == 0
+        and activity.last_active is None
+    )
+    if not activity.all_from_start and not not_acted:
         return False
     player = policy_input.players[int(opponent)]
     if (
@@ -211,6 +217,7 @@ def estimate_opponent_deal_in(
 
     確率は 聴牌確率 × 待ち形の確率 × 点数帯の確率 で作る。立直成立者の聴牌確率は1に
     固定する。確実に0の牌・成立しない待ち形は0にし、減らした分を他へ配分しない。
+    判定不能は「配牌のまま」の0より優先し、0%に置き換えない。
     """
     if not isinstance(policy_input, PolicyInput):
         raise TypeError("policy_input must be a PolicyInput")
@@ -226,7 +233,13 @@ def estimate_opponent_deal_in(
 
     player = policy_input.players[int(opponent)]
     zeros = certain_ron_illegal_tile_types(policy_input, opponent)
-    unchanged = opening_hand_unchanged(policy_input, opponent, activity)
+    undetermined = (
+        isinstance(prediction, PredictionUnavailable)
+        and prediction.status is DealInStatus.UNDETERMINED
+    )
+    unchanged = (
+        opening_hand_unchanged(policy_input, opponent, activity) and not undetermined
+    )
     inventory = derive_remaining_tile_inventory(policy_input)
     has_melds = bool(player.melds)
 
