@@ -27,18 +27,10 @@ from concurrent.futures import ProcessPoolExecutor
 from itertools import zip_longest
 from pathlib import Path
 
-from lisjong.deal_in import (
-    estimate,
-    examples,
-    features,
-    network,
-    rules,
-    scoring,
-    training,
-    truth,
-)
+import lisjong
+from lisjong.deal_in import network, scoring, training
 from lisjong.deal_in.examples import GameRows, RowContradiction, game_rows
-from lisjong.records import discards
+from lisjong.records.mjai_events import MjaiReplayError
 
 SALT = "lisjong-421-train-v1"
 KEEP = {"TRAIN": 4, "SELECT": 1, "FINAL": 1}
@@ -56,7 +48,11 @@ LINEAR_MARGIN = 0.01
 TRAINING_SECONDS = 6 * 3600
 THREADS = 8
 """計算の分け方で丸めが変わり、学習結果も変わるので、環境によらず固定する。"""
-BUILD_SECONDS = {"TRAIN": 3 * 3600, "SELECT": 3 * 3600, "FINAL": 3600}
+# 実行票の上限（作成は合計3時間、FINALは採点も含めて1時間、ディスクは合計20 GB）の配分。
+BUILD_SECONDS = {"TRAIN": 9000, "SELECT": 1800, "FINAL": 3000}
+FINAL_SECONDS = 3600
+ROW_BYTES = {"TRAIN": 10 * 10**9, "SELECT": 25 * 10**8, "FINAL": 75 * 10**8}
+MEMORY_GB = 12.0
 
 
 def _write_json(path: Path, value: object) -> None:
@@ -81,23 +77,31 @@ def _usage(started: float) -> dict[str, float]:
     }
 
 
+def _check_limits(started: float, seconds: float) -> None:
+    usage = _usage(started)
+    if usage["seconds"] > seconds or usage["max_rss_gb"] > MEMORY_GB:
+        raise SystemExit(f"STOP: a limit was exceeded {usage}")
+
+
 def _source_hashes() -> dict[str, str]:
-    """入力・正解・採点の意味を決めるsourceのhash。"""
-    modules = (
-        estimate,
-        rules,
-        features,
-        network,
-        truth,
-        examples,
-        training,
-        scoring,
-        discards,
-    )
-    paths = [Path(module.__file__) for module in modules] + [Path(__file__)]
+    """結果を決めるもの: `lisjong`の全source、このfile、native拡張、PythonとPyTorchの版。"""
+    import _lisjong_native
+    import torch
+
+    def text(path: Path) -> bytes:
+        return path.read_bytes().replace(b"\r\n", b"\n")
+
+    root = Path(lisjong.__file__).parent
+    package = hashlib.sha256()
+    for path in sorted(root.rglob("*.py"), key=lambda p: p.relative_to(root).parts):
+        name = path.relative_to(root).as_posix()
+        package.update(f"{name} {hashlib.sha256(text(path)).hexdigest()}\n".encode())
     return {
-        path.name: hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-        for path in paths
+        "lisjong": package.hexdigest(),
+        "tool": hashlib.sha256(text(Path(__file__))).hexdigest(),
+        "native": _sha256(Path(_lisjong_native.__file__)),
+        "python": platform.python_version(),
+        "torch": torch.__version__,
     }
 
 
@@ -143,6 +147,8 @@ def _build_game(task: tuple[str, bytes, int]) -> GameRows | str:
         return game_rows(events, game_id, salt=f"{SALT}:decision", keep=keep)
     except RowContradiction:
         raise
+    except MjaiReplayError as error:
+        return error.reason.value
     except (ValueError, OSError, EOFError) as error:
         return f"{type(error).__name__}: {error}"[:200]
 
@@ -178,6 +184,7 @@ def build(options) -> None:
     keep = KEEP[options.use]
 
     def produced():
+        size = 0
         tasks = (
             (game, archives[day].read(f"logs/{game}.jsonl.gz"), keep)
             for day, game in picked
@@ -192,6 +199,9 @@ def build(options) -> None:
                     if sum(failures.values()) > UNREADABLE_LIMIT * len(picked):
                         raise SystemExit(f"STOP: unreadable games {dict(failures)}")
                     continue
+                size += len(result.rows) + len(result.rons)
+                if size > ROW_BYTES[options.use]:
+                    raise SystemExit("STOP: the disk limit was exceeded")
                 yield game, result
 
     info = {
@@ -304,6 +314,7 @@ def train(options) -> None:
         def log(record, name=name, begun=begun) -> None:
             seconds = round(time.monotonic() - begun, 1)
             print(json.dumps({"run": name, "seconds": seconds, **record}), flush=True)
+            _check_limits(started, TRAINING_SECONDS)
 
         result, history = training.train(
             rows.first_games(_used_games(rows, size)),
@@ -361,6 +372,7 @@ def freeze(options) -> None:
         "candidates": {
             name: report["runs"][name]["identity"] for name in candidates(largest)
         },
+        "game_ids": sorted(_game_ids(options.train) | _game_ids(select_path)),
         "frozen_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "select_scores": best,
         "edges": scoring.group_edges(
@@ -375,7 +387,6 @@ def freeze(options) -> None:
         "report_sha256": _sha256(options.runs / "report.json"),
         "train_index_sha256": _sha256(options.train / "index.json"),
         "select_index_sha256": _sha256(select_path / "index.json"),
-        "python": platform.python_version(),
     }
     _write_json(options.out, frozen)
     print(json.dumps({"chosen": chosen, "freeze_sha256": _sha256(options.out)}))
@@ -398,12 +409,20 @@ def judge(options) -> None:
     days = _info(options.rows)["zips"]
     if not options.rehearsal and min(days) <= frozen["frozen_at"][:10]:
         raise SystemExit("STOP: the FINAL day must start after the freeze")
-    # 判定は1回だけ。印を先に残し、途中で止まった時も、再実行であることを残す。
-    marker = options.out.with_suffix(".started")
-    if options.out.exists():
-        raise SystemExit("STOP: this judgement was already made")
-    with marker.open("a", encoding="utf-8") as file:
-        file.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
+    if not options.rehearsal and _game_ids(options.rows) & set(frozen["game_ids"]):
+        raise SystemExit("STOP: FINAL overlaps TRAIN or SELECT")
+    summary = json.loads((options.rows / "summary.json").read_text(encoding="utf-8"))
+    seconds = FINAL_SECONDS - summary["seconds"]
+    # 1つの凍結で判定は1回だけ。印は凍結fileの隣に置き、`--out`を変えても止める。
+    # 途中で止まった時は、同じ行での再実行だけを認める。
+    begun = options.freeze.with_suffix(".started")
+    finished = options.freeze.with_suffix(".judged")
+    if finished.exists() or options.out.exists():
+        raise SystemExit("STOP: this freeze was already judged")
+    rows_hash = _sha256(options.rows / "index.json")
+    if begun.exists() and begun.read_text(encoding="utf-8") != rows_hash:
+        raise SystemExit("STOP: this freeze was started with other rows")
+    begun.write_text(rows_hash, encoding="utf-8")
     models = {
         name: network.load_model(options.runs / name) for name in frozen["candidates"]
     }
@@ -427,16 +446,19 @@ def judge(options) -> None:
         reference[name] = scoring.cell_log_losses(
             rows, lambda b, net=candidate.network: scoring.network_deal_in(net, b)
         ).tolist()
+    _check_limits(started, seconds)
     result = {
         "rehearsal": options.rehearsal,
         "freeze_sha256": options.freeze_sha256,
         "rows": _info(options.rows),
+        "rows_index_sha256": rows_hash,
         "games": rows.game_count,
         "cells": cells,
         "reference": reference,
         "usage": _usage(started),
     }
     _write_json(options.out, result)
+    finished.write_text(_sha256(options.out), encoding="utf-8")
     for name, cell in cells.items():
         failed = [check for check, passed in cell["checks"].items() if not passed]
         print(

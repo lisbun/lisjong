@@ -1,5 +1,6 @@
 """放銃率モデルの行・学習・採点・判定（lisbun/lisjong#421、実行票v2）。合成データだけを使う。"""
 
+import gzip
 import importlib.util
 import json
 import random
@@ -7,7 +8,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 from record_fixtures import dahai, pon, reach, reach_accepted, start_kyoku, tsumo
 
@@ -138,6 +142,36 @@ class RowTests(unittest.TestCase):
         self.assertEqual((row, skipped), (built.row_count, built.skipped_opening))
         self.assertEqual(ron, len(rons))
         self.assertGreater(len(shapes), 1)
+
+    def test_tiles_without_any_possible_shape_are_excluded(self) -> None:
+        """4枚とも判断者が持つ字牌は、国士無双のない副露者には当たらない。"""
+        hands = sample_events()[0]["tehais"]
+        hands[0] = hand("W W W W 5m 5mr 2p 3p 9p 1s 2s 7s 8m")
+        events = [
+            start_kyoku(hands=hands),
+            *turn(0, "P"),
+            pon(2, 0, "P", ["P", "P"]),
+            dahai(2, "C"),
+            tsumo(3, "4p"),
+            dahai(3, "4m"),
+            tsumo(0, "1p"),
+            dahai(0, "W"),
+        ]
+        built = game_rows(events, "game")
+        width = len(built.rows) // built.row_count
+        west = 27 + 2
+        found = {}
+        for start in range(0, len(built.rows), width):
+            data = built.rows[start : start + width]
+            seat = data[ROW_COLUMNS["opponent"][0]]
+            found[seat] = tuple(
+                data[ROW_COLUMNS[name][0] + west]
+                for name in ("label", "possible", "discardable")
+            )
+        # 副露者は除く。門前の相手には国士無双があり得るので、0と数えて残す。
+        self.assertEqual(found[2], (EXCLUDED, 0, 0))
+        self.assertEqual((found[3][0], found[3][2]), (0, 1))
+        self.assertGreater(found[3][1], 0)
 
     def test_thinning_depends_only_on_identity(self) -> None:
         picked = [decision_selected("g", i, "s", 4) for i in range(4000)]
@@ -286,10 +320,7 @@ class NetworkTests(TorchTestCase):
                     if candidate.status is not DealInStatus.PROVIDED:
                         continue
                     tile = candidate.candidate.tile
-                    certain = (
-                        candidate.zero_reason is not None
-                        and candidate.zero_reason.value != "no_possible_shape"
-                    )
+                    certain = candidate.zero_reason is not None
                     used = tile in playable and not certain
                     self.assertEqual(
                         bool(training.column(batch, "discardable37")[row, index]), used
@@ -564,6 +595,7 @@ class ExperimentTests(TorchTestCase):
             "rehearsal": False,
             "sources": sources,
             "frozen_at": "2027-01-02T03:00:00Z",
+            "game_ids": [],
         }
         freeze.write_text(json.dumps(frozen))
         for day, started in (("2027-01-02", False), ("2027-01-03", True)):
@@ -575,7 +607,8 @@ class ExperimentTests(TorchTestCase):
                 "sources": sources,
                 "zips": {day: ""},
             }
-            (rows / "index.json").write_text(json.dumps({"info": info}))
+            (rows / "index.json").write_text(json.dumps({"info": info, "games": []}))
+            (rows / "summary.json").write_text(json.dumps({"seconds": 1}))
             out = self.folder / f"{day}.json"
             with self.assertRaises((SystemExit, KeyError)):
                 experiment.main(
@@ -584,7 +617,96 @@ class ExperimentTests(TorchTestCase):
                     + ["--rows", str(rows), "--out", str(out)]
                 )
             # 日の確認を通った時だけ、判定を始めた印が残る。
-            self.assertEqual(out.with_suffix(".started").exists(), started)
+            self.assertEqual(freeze.with_suffix(".started").exists(), started)
+
+    def write(self, name: str, first: int, use: str = "TRAIN") -> Path:
+        path = self.folder / name
+        info = {
+            "use": use,
+            "rehearsal": True,
+            "sources": experiment._source_hashes(),
+            "zips": {},
+        }
+        games = ((f"g{i}", synthetic_game(i)) for i in range(first, first + 4))
+        training.write_rows(path, games, info)
+        (path / "summary.json").write_text(json.dumps({"seconds": 1}))
+        return path
+
+    @unittest.skipUnless(sys.platform == "linux", "the tool records Linux usage")
+    def test_a_freeze_is_judged_only_once(self) -> None:
+        rows, other = self.write("rows", 0), self.write("other", 50)
+        runs, freeze = self.folder / "runs", self.folder / "freeze.json"
+        plan = [
+            (
+                name,
+                4,
+                training.TrainingSettings(hidden, 1, updates=2, evaluate_every=1),
+            )
+            for name, hidden in zip(experiment.candidates(100), ((8,), ()), strict=True)
+        ]
+        common = ["--rehearsal", "--train", str(rows)]
+        with mock.patch.object(experiment, "_plan", return_value=plan):
+            experiment.main(["train", *common, "--out", str(runs)])
+        experiment.main(["freeze", *common, "--runs", str(runs), "--out", str(freeze)])
+
+        def judge(data: Path, out: str) -> None:
+            experiment.main(
+                ["judge", "--rehearsal", "--freeze", str(freeze), "--runs", str(runs)]
+                + ["--freeze-sha256", experiment._sha256(freeze)]
+                + ["--rows", str(data), "--out", str(self.folder / out)]
+            )
+
+        with (
+            mock.patch.object(scoring, "judge", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            judge(rows, "crashed.json")
+        with self.assertRaisesRegex(SystemExit, "other rows"):
+            judge(other, "other.json")
+        judge(rows, "result.json")
+        for data in (rows, other):
+            with self.assertRaisesRegex(SystemExit, "already judged"):
+                judge(data, "again.json")
+
+    @unittest.skipUnless(sys.platform == "linux", "the tool records Linux usage")
+    def test_unreadable_games_are_recorded_and_limited(self) -> None:
+        zips = []
+        for number, day in enumerate(experiment.DAYS["TRAIN"]):
+            path = self.folder / f"{day}.zip"
+            games = [str(uuid.UUID(int=number * 10 + i)) for i in range(2)]
+            with zipfile.ZipFile(path, "w") as archive:
+                index = [
+                    {"game_uuid": game, "player_count": 4, "players": []}
+                    for game in games
+                ]
+                archive.writestr(
+                    "games.json", json.dumps({"date": day, "games": index})
+                )
+                for game in games:
+                    events = sample_events()
+                    if game == games[0] and number == 0:
+                        events.append({"type": "mystery"})
+                    text = "\n".join(json.dumps(event) for event in events)
+                    archive.writestr(
+                        f"logs/{game}.jsonl.gz", gzip.compress(text.encode())
+                    )
+            zips.append(str(path))
+
+        def build(out: str) -> Path:
+            path = self.folder / out
+            options = ["--use", "TRAIN", "--workers", "2", "--out", str(path)]
+            experiment.main(["build", "--rehearsal", *options, *zips])
+            return path
+
+        with mock.patch.dict(experiment.GAMES, TRAIN=20):
+            with mock.patch.object(experiment, "UNREADABLE_LIMIT", 0.5):
+                path = build("loose")
+            with self.assertRaisesRegex(SystemExit, "unreadable games"):
+                build("strict")
+        summary = json.loads((path / "summary.json").read_text())
+        self.assertEqual(summary["games"], 19)
+        self.assertEqual(sum(summary["unreadable"].values()), 1)
+        self.assertNotIn("Error", next(iter(summary["unreadable"])))
 
     def test_plan_matches_the_protocol(self) -> None:
         plan = experiment._plan(False)

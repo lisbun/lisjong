@@ -28,7 +28,7 @@ from lisjong.records.discards import recorded_discards
 
 ROW_DEFINITION = "deal-in-rows-v1"
 EXCLUDED = 255
-"""規則で確実に0、または存在し得ない牌。学習からも採点からも除く。"""
+"""規則か残り枚数で確実に0、または存在し得ない牌。学習からも採点からも除く。"""
 
 _WIDTHS = (
     ("features", FEATURE_COUNT),
@@ -112,7 +112,7 @@ def game_rows(
                 tile_type = row.tile.tile_type
                 position = tile_type_index(tile_type)
                 if row.shape is None:
-                    if row.available and tile_type not in zeros:
+                    if row.available and tile_type not in zeros and possible[position]:
                         label[position] = 0
                     continue
                 if tile_type in zeros:
@@ -127,7 +127,12 @@ def game_rows(
                     *map(float, row.bands),
                     *map(float, row.band_points),
                 )
-            counted = {tile for tile in playable if tile.tile_type not in zeros}
+            counted = {
+                tile
+                for tile in playable
+                if tile.tile_type not in zeros
+                and possible[tile_type_index(tile.tile_type)]
+            }
             types = {tile.tile_type for tile in counted}
             if any(label[tile_type_index(t)] == EXCLUDED for t in types):
                 raise RowContradiction("a discardable tile has no truth")
