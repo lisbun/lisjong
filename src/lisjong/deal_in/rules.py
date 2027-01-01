@@ -174,7 +174,7 @@ def remaining_draws(policy_input: PolicyInput) -> int:
 
 
 def certain_ron_illegal_tile_types(
-    policy_input: PolicyInput, opponent: Seat
+    policy_input: PolicyInput, opponent: Seat, *, history_complete: bool
 ) -> dict[TileType, ZeroReason]:
     """ルール上ロンされない牌種と根拠。
 
@@ -183,6 +183,9 @@ def certain_ron_illegal_tile_types(
     - 立直していない相手: その相手の最後の打牌より後に他家が切って通った牌。手牌は
       その時から変わっていないので、ロンできたなら同巡の振聴、役がなかったなら今も
       役がない。河底の役が新しく付く最後の打牌だけは除く。
+
+    3つ目は、打牌が1つ欠けただけで誤った0になる。`history_complete`は打牌と副露の
+    記録に欠落がないことを呼び出し側が示す値で、Falseなら3つ目を使わない。
     """
     zeros = {
         discard.tile.tile_type: ZeroReason.OWN_DISCARD
@@ -193,7 +196,11 @@ def certain_ron_illegal_tile_types(
             for tile_type in player.passed_tile_types:
                 zeros.setdefault(tile_type, ZeroReason.PASSED_AFTER_RIICHI)
     target = policy_input.players[int(opponent)]
-    if target.riichi is RiichiState.NONE and remaining_draws(policy_input) > 0:
+    if (
+        history_complete
+        and target.riichi is RiichiState.NONE
+        and remaining_draws(policy_input) > 0
+    ):
         last = max((discard.order for discard in target.discards), default=-1)
         for player in policy_input.players:
             for discard in player.discards:
@@ -271,13 +278,17 @@ def estimate_opponent_deal_in(
         raise TypeError("candidates must contain only DealInCandidate")
 
     player = policy_input.players[int(opponent)]
-    zeros = certain_ron_illegal_tile_types(policy_input, opponent)
     undetermined = (
         isinstance(prediction, PredictionUnavailable)
         and prediction.status is DealInStatus.UNDETERMINED
     )
     unchanged = (
         opening_hand_unchanged(policy_input, opponent, activity) and not undetermined
+    )
+    zeros = certain_ron_illegal_tile_types(
+        policy_input,
+        opponent,
+        history_complete=activity.gaps == 0 and not undetermined,
     )
     inventory = derive_remaining_tile_inventory(policy_input)
     has_melds = bool(player.melds)

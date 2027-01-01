@@ -261,6 +261,31 @@ class ZeroAndStatusTests(unittest.TestCase):
         self.assertIsNone(row.zero_reason)
         self.assertGreater(row.probabilities.deal_in, 0.0)
 
+    def test_missing_history_never_creates_the_same_turn_zero(self) -> None:
+        # 相手の打牌が欠けていれば、通った後に手が変わったかもしれない。
+        observed = policy_input(passed=("6p",))
+        six, own = tiles("6p")[0], tiles("9m")[0]
+        gap = rows(estimate(observed, observed_activity=activity(Action.GAP)))
+        self.assertIsNone(gap[six].zero_reason)
+        self.assertGreater(gap[six].probabilities.deal_in, 0.0)
+        self.assertIs(gap[own].zero_reason, ZeroReason.OWN_DISCARD)
+        # 打牌と副露の数が合わない公開状態でも、判定不能をそのまま返す。
+        players = list(observed.players)
+        melds = tuple(
+            PublicMeld(
+                MeldKind.PON, tiles(f"{r}{r}{r}z"), Seat.SEAT_0, tiles(f"{r}z")[0]
+            )
+            for r in (5, 6, 7)
+        )
+        players[3] = dataclasses.replace(players[3], melds=melds)
+        broken = dataclasses.replace(observed, players=tuple(players))
+        with self.assertRaises(ValueError):
+            remaining_draws(broken)
+        unknown = PredictionUnavailable(DealInStatus.UNDETERMINED, "打牌の欠落")
+        row = rows(estimate(broken, unknown, candidates=(discard("6p"),)))[six]
+        self.assertIs(row.status, DealInStatus.UNDETERMINED)
+        self.assertIsNone(row.probabilities)
+
     def test_last_discard_keeps_tiles_passed_in_the_same_turn(self) -> None:
         # 河底の役が付くので、役なしで通った牌も最後の打牌ではロンされ得る。
         six = tiles("6p")[0]
@@ -292,7 +317,9 @@ class ZeroAndStatusTests(unittest.TestCase):
                     )
                     observed = dataclasses.replace(observed, players=tuple(players))
                     self.assertEqual(remaining_draws(observed), left)
-                    zeros = certain_ron_illegal_tile_types(observed, OPPONENT)
+                    zeros = certain_ron_illegal_tile_types(
+                        observed, OPPONENT, history_complete=True
+                    )
                     if riichi is RiichiState.ACCEPTED:
                         expected = ZeroReason.PASSED_AFTER_RIICHI
                     elif left:
