@@ -81,6 +81,7 @@ binary-onlyで導入して`SOURCE_REVISION`を照合する。Rust toolchainを�
   存在しないことを確認してから、artifactのSHA-256を照合し、wheelを`--only-binary=:all: --no-index --no-deps`でinstallする。
   `SOURCE_REVISION`がcheckout中のcommitと一致することを確認し、full test suite（`LISJONG_REQUIRE_NATIVE=1`）を実行する。
   Python backendとの同値性step（`tests.test_native_shanten_backend`の単独実行）はIssue #346で撤去した。
+- 全テストは `quality` で1回だけ実行する。`ml-tests` はPyTorchに触れるテスト、`native-backend`（AL2023）はnative計算とその利用側のテストだけを実行する。
 - `quality` / `ml-tests` / `reference-validation`（Ubuntu、`actions/setup-python`のCPython 3.14）：`native-wheel`の
   artifactをSHA-256照合してbinary-only導入し、`SOURCE_REVISION`を照合してからformat / lint / full suite、
   CPU PyTorch下のfull suite、外部実装とのreference検証を実行する。ML未導入のcore回帰は`quality`に残る。
