@@ -11,7 +11,7 @@
 - 共通計算は、機械学習ライブラリとRiichiEnvがなくても動く状態を保つ。どちらも追加オプションとし、必要な時だけ読み込む。RiichiEnvやRiichiLab固有の型をPolicyへ持ち込まない。
 - 未知の形式、版や識別子の食い違いは、推測で補わずに止める。モデルの読み込みで任意のコードを実行しない。
 - 純粋なHeuristicの棋力強化は原則終了した（[Project #84](https://github.com/lisbun/lisjong-project/issues/84)）。保守、共通計算、具体的なHybrid・解析の用途だけを対象にする。Hybridでは、学習部品が担う判断と、固定した親の寄与を分けて比較する。
-- Arena・Learningからは使う部分だけを移し、移動と機能の変更を同じPRに混ぜない。移した後はここを正本とする。Learningからの移動はT1（[#155](https://github.com/lisbun/lisjong-project/issues/155)）の終了後。
+- Arena・Learningからは使う部分だけを移し、移動と機能の変更を同じPRに混ぜない。移した後はここを正本とする。Learningから移す範囲は[Project #175](https://github.com/lisbun/lisjong-project/issues/175)に従う。
 - Rustの拡張は必須。移植と戦術の変更を分け、Pythonとの一致を確かめる。
 
 設計は[Architecture](docs/architecture.md)、Policyの版は[Policy状態](docs/policy-status.md)を見る。

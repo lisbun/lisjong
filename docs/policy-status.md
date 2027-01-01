@@ -47,7 +47,7 @@ result identity         2936df10acc7d171b73451fe2ef3dd95ddd3d7ae1b626e4479db94c9
 
 `targeted-honor-release-terminal-progression` は predecessor Heuristic Champion / historical comparator として残す（Arena #270 / project #67 evidenceは変更しない）。`mechanism-riichi-defense` はさらに前の predecessor Heuristic Champion / historical strength baseline、`yakuhai-call` はさらに前の predecessor / historical anchor として、明示的にlockされたresearch-source roleを維持する。
 
-歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。正式評価を始める条件は[engine移行方針](https://github.com/lisbun/lisjong-project/blob/main/docs/engine-evaluation-transition.md)に従う（[Project #83](https://github.com/lisbun/lisjong-project/issues/83)から移管）。現在、予定している棋力の正式半荘評価はない（[#285](https://github.com/lisbun/lisjong/issues/285)の凍結済みformal testは独立した研究で保留。HB0終了だけでは再開せず、凍結条件を維持して比較価値と残費用をユーザーが再判断する）。
+歴史的C0も評価時の同revisionを指すが用途は長期比較に限る。現行engine bridgeで旧版をそのまま利用できない。採用版と同名mainの同一性を差分・回帰・固定入力等で示せない場合、比較対象と主張を限定する。正式評価を始める条件は[engine移行方針](https://github.com/lisbun/lisjong-project/blob/main/docs/engine-evaluation-transition.md)に従う（[Project #83](https://github.com/lisbun/lisjong-project/issues/83)から移管）。現在、予定している棋力の正式半荘評価はない（[#285](https://github.com/lisbun/lisjong/issues/285)のformal testは未実行のまま2027-01-01に終了。A1・A2は未判定）。
 
 ## Heuristic Development — RR
 
@@ -67,7 +67,7 @@ RRを親とする候補は、どれもDevelopmentに指定していない。
 
 ## Learning Stable — exact L2a (M1+R1)
 
-進行中のT1はlisjong-learningが詳細を管理し、今後の学習はここで管理する。Learning Developmentは未指定。門前手組みのM2は[S3](https://github.com/lisbun/lisjong-learning/issues/29)を終えた研究候補で、Developmentではない。既存の採用記録とbindingは以下に残す。
+今後の学習はここで管理する。完了したT1の記録は[#155](https://github.com/lisbun/lisjong-project/issues/155)とlisjong-learningにある。Learning Developmentは未指定。門前手組みのM2は[S3](https://github.com/lisbun/lisjong-learning/issues/29)を終えた研究候補で、Developmentではない。既存の採用記録とbindingは以下に残す。
 
 The exact L2a M1+R1 composite is the **initial Learning Stable**
 ([project #127](https://github.com/lisbun/lisjong-project/issues/127)).
@@ -366,6 +366,6 @@ Historical measurement numbers belong in the corresponding Issue / immutable Are
 
 ## Status update workflow
 
-Heuristic・既存Learningと今後の学習の詳細はここに、進行中のT1はlisjong-learningに置く。対局比較の記録は、部品を移すまでArenaに置く。全体方針と重要な採用判断はProjectが管理する。
+Heuristic・既存Learningと今後の学習の詳細はここに置く。T1の記録はlisjong-learningに残す。対局比較の記録は、部品を移すまでArenaに置く。全体方針と重要な採用判断はProjectが管理する。
 
 AIはDevelopmentを指定・更新・切り戻しできる。理由・根拠・exact identity・未確認事項を既存Issue / PRと該当ownerの状態に記録し、未確認・不通過・判定不能を区別する。更新ごとの正式評価や承認は不要。Stable変更・稼働切替はユーザー判断。棋力に基づく採用には独立正式評価を用いる。
