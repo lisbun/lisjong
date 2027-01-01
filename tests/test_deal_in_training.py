@@ -1,4 +1,4 @@
-"""放銃率モデルの行・学習・採点・判定（lisbun/lisjong#421、実行票v2）。合成データだけを使う。"""
+"""放銃率モデルの行・学習・採点・判定（lisbun/lisjong#421、実行票v3）。合成データだけを使う。"""
 
 import gzip
 import importlib.util
@@ -33,6 +33,7 @@ from lisjong.deal_in.examples import (
 )
 from lisjong.deal_in.features import (
     FEATURE_COUNT,
+    FEATURE_NAMES,
     TILE_CLASSES,
     TILE_TYPES,
     discardable_tiles,
@@ -45,7 +46,7 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 if HAS_TORCH:
     import torch
 
-    from lisjong.deal_in import network, scoring, training
+    from lisjong.deal_in import calibration, network, scoring, training
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import deal_in_experiment as experiment
@@ -189,6 +190,12 @@ def synthetic_game(seed: int, rows: int = 60) -> GameRows:
     for row in range(rows):
         layer, band = row % 5, row // 5 % 3
         features = bytearray(r.randrange(4) for _ in range(FEATURE_COUNT))
+        for name, value in (
+            ("target_riichi", layer == 0),
+            ("target_open_melds", layer % 4),
+            ("turn", (3, 9, 15)[band]),
+        ):
+            features[FEATURE_NAMES.index(name)] = value
         tenpai = layer == 0 or r.random() < 0.2 + 0.2 * features[0]
         label = bytearray(34)
         for tile in range(34):
@@ -224,6 +231,12 @@ class TorchTestCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         torch.manual_seed(1)
+        # 小さな計算では、スレッドに分けると10倍ほど遅くなる。
+        self.addCleanup(torch.set_num_threads, torch.get_num_threads())
+        torch.set_num_threads(1)
+        patch = mock.patch.object(experiment, "THREADS", 1)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def rows(self, games: int = 6, name: str = "rows", first: int = 0):
         path = self.folder / name
@@ -285,10 +298,23 @@ class NetworkTests(TorchTestCase):
         path = self.folder / "real"
         training.write_rows(path, [("game", game_rows(events, "game"))], {})
         rows = training.load_rows(path)
-        model = network.save_model(
-            self.folder / "model", network.DealInNetwork((16,)), self.MEANS
-        )
+        net = network.DealInNetwork((16,))
+        net.calibrated = True
+        for values in (
+            net.tenpai_calibration,
+            net.shape_calibration,
+            net.band_calibration,
+        ):
+            values += torch.rand_like(values) - 0.5
+        model = network.save_model(self.folder / "model", net, self.MEANS)
         batch = rows.rows[:]
+        self.assertTrue(
+            torch.equal(
+                network.feature_cells(training.column(batch, "features")),
+                training.column(batch, "layer").long() * 3
+                + training.column(batch, "turn_band"),
+            )
+        )
         with torch.no_grad():
             deal_in = scoring.network_deal_in(model.network, batch)
         table = scoring.RateTable.from_rows(rows)
@@ -357,7 +383,11 @@ class NetworkTests(TorchTestCase):
         with self.assertRaises(FileExistsError):
             network.save_model(path, net, self.MEANS)
         manifest = json.loads((path / "manifest.json").read_text())
-        for key, value in (("features", "other-v9"), ("hidden", [8, 5])):
+        for key, value in (
+            ("features", "other-v9"),
+            ("hidden", [8, 5]),
+            ("calibrated", 1),
+        ):
             (path / "manifest.json").write_text(json.dumps({**manifest, key: value}))
             with self.subTest(key), self.assertRaises(ValueError):
                 network.load_model(path)
@@ -402,12 +432,71 @@ class TrainTests(TorchTestCase):
         with self.assertRaises(FloatingPointError):
             training.train(rows, settings, lambda net: float("nan"))
 
-    def test_patience_keeps_the_best_state(self) -> None:
+    def test_the_best_evaluation_is_returned(self) -> None:
         rows = self.rows(2)
-        scores = iter([3.0, 1.0, 2.0, 2.0, 2.0, 0.0])
-        settings = training.TrainingSettings((), 1, updates=12, evaluate_every=2)
-        _, history = training.train(rows, settings, lambda net: next(scores))
-        self.assertEqual([h["select"] for h in history], [3.0, 1.0, 2.0, 2.0, 2.0])
+        scores, seen = iter([3.0, 1.0, 2.0]), []
+
+        def evaluate(net) -> float:
+            seen.append([p.clone() for p in net.parameters()])
+            return next(scores)
+
+        settings = training.TrainingSettings((), 1, updates=6, evaluate_every=2)
+        net, history = training.train(rows, settings, evaluate)
+        self.assertEqual([h["select"] for h in history], [3.0, 1.0, 2.0])
+        for a, b in zip(net.parameters(), seen[1], strict=True):
+            self.assertTrue(torch.equal(a, b))
+
+
+class CalibrationTests(TorchTestCase):
+    def test_predictions_match_the_counts_in_every_cell(self) -> None:
+        rows = self.rows(80)
+        net = network.DealInNetwork(())
+        before = [p.clone() for p in net.state_dict().values()]
+        fitted = calibration.calibrate(net, rows)
+        self.assertFalse(net.calibrated)
+        for a, b in zip(before, net.state_dict().values(), strict=True):
+            self.assertTrue(torch.equal(a, b))
+        table = scoring.RateTable.from_rows(rows)
+        edges = [[] for _ in scoring.CELLS]
+
+        def ratios(model) -> dict[str, torch.Tensor]:
+            total = scoring.statistics(
+                model, NetworkTests.MEANS, table, edges, rows
+            ).sum(0)
+            return {
+                name: total[:, scoring.STATISTICS[f"{name}predicted"]]
+                / total[:, scoring.STATISTICS[f"{name}hits"]]
+                for name in ("", "shape_", "band_")
+            } | {
+                "tenpai": (
+                    total[3:, scoring.STATISTICS["tenpai_predicted"]]
+                    / total[3:, scoring.STATISTICS["tenpai_hits"]]
+                )
+            }
+
+        self.assertGreater(float((ratios(net)[""] - 1).abs().max()), 0.5)
+        after = ratios(fitted)
+        # 外れ牌は間引いて使うので、完全には一致しない。
+        for name, limit in (
+            ("", 0.1),
+            ("shape_", 0.15),
+            ("band_", 0.15),
+            ("tenpai", 0.02),
+        ):
+            self.assertLess(float((after[name] - 1).abs().max()), limit, name)
+        repeated = calibration.calibrate(net, rows)
+        self.assertTrue(
+            torch.equal(fitted.shape_calibration, repeated.shape_calibration)
+        )
+        with self.assertRaises(ValueError):
+            calibration.calibrate(fitted, rows)
+
+    def test_impossible_shapes_stay_impossible(self) -> None:
+        log = torch.tensor([[0.0, 1.0, -torch.inf, 0.5, 0.2, -torch.inf]])
+        values = torch.tensor([[1.0, 9.0, -1.0, 0.0, 9.0, 0.7]])
+        result = network.shift_shapes(log.log_softmax(-1), values).exp()
+        self.assertEqual(result[0, [2, 5]].tolist(), [0.0, 0.0])
+        self.assertAlmostEqual(float(result.sum()), 1.0, places=6)
 
 
 class ScoringTests(TorchTestCase):
@@ -578,46 +667,25 @@ class ExperimentTests(TorchTestCase):
         with self.assertRaises(SystemExit):
             experiment.select_games(days, "TRAIN", 151)
 
-    def test_linear_is_kept_unless_the_network_is_clearly_better(self) -> None:
-        names = ("mlp-16000-421001", "linear-16000-421001")
-        for mlp, linear, expected in (
-            (0.80, 0.82, names[0]),
-            (0.815, 0.82, names[1]),
-            (0.90, 0.82, names[1]),
-        ):
-            best = {names[0]: mlp, names[1]: linear, "mlp-16000-421002": 0.1}
-            self.assertEqual(experiment.choose(best, 16_000), expected)
+    def test_calibration_games_follow_the_selection_games(self) -> None:
+        days = [(day, [f"{day}-{i}" for i in range(50)]) for day in "abc"]
+        with mock.patch.dict(experiment.GAMES, SELECT=10, CAL=40):
+            select = experiment.picked_games(days, "SELECT")
+            cal = experiment.picked_games(days, "CAL")
+        self.assertEqual((len(select), len(cal)), (10, 40))
+        self.assertEqual(select + cal, experiment.select_games(days, "SELECT", 50))
 
-    def test_final_day_must_start_after_the_freeze(self) -> None:
-        sources = experiment._source_hashes()
-        freeze = self.folder / "freeze.json"
-        frozen = {
-            "rehearsal": False,
-            "sources": sources,
-            "frozen_at": "2027-01-02T03:00:00Z",
-            "game_ids": [],
-        }
-        freeze.write_text(json.dumps(frozen))
-        for day, started in (("2027-01-02", False), ("2027-01-03", True)):
-            rows = self.folder / day
-            rows.mkdir()
-            info = {
-                "use": "FINAL",
-                "rehearsal": False,
-                "sources": sources,
-                "zips": {day: ""},
-            }
-            (rows / "index.json").write_text(json.dumps({"info": info, "games": []}))
-            (rows / "summary.json").write_text(json.dumps({"seconds": 1}))
-            out = self.folder / f"{day}.json"
-            with self.assertRaises((SystemExit, KeyError)):
-                experiment.main(
-                    ["judge", "--freeze", str(freeze), "--runs", str(self.folder)]
-                    + ["--freeze-sha256", experiment._sha256(freeze)]
-                    + ["--rows", str(rows), "--out", str(out)]
-                )
-            # 日の確認を通った時だけ、判定を始めた印が残る。
-            self.assertEqual(freeze.with_suffix(".started").exists(), started)
+    def test_rows_outlive_learning_changes_only(self) -> None:
+        original = experiment._text
+        for name, changed in (("network", {"learning"}), ("features", {"lisjong"})):
+            before = experiment._source_hashes()
+
+            def text(path: Path, name=name) -> bytes:
+                return original(path) + b"#" * (path.stem == name)
+
+            with mock.patch.object(experiment, "_text", text):
+                after = experiment._source_hashes()
+            self.assertEqual({k for k in before if before[k] != after[k]}, changed)
 
     def test_source_hashes_cover_the_native_library(self) -> None:
         import _lisjong_native
@@ -640,7 +708,8 @@ class ExperimentTests(TorchTestCase):
         info = {
             "use": use,
             "rehearsal": True,
-            "sources": experiment._source_hashes(),
+            "sources": experiment._row_sources(),
+            "rules": experiment._row_rules(use),
             "zips": {},
         }
         games = ((f"g{i}", synthetic_game(i)) for i in range(first, first + 4))
@@ -652,16 +721,9 @@ class ExperimentTests(TorchTestCase):
     def test_a_freeze_is_judged_only_once(self) -> None:
         rows, other = self.write("rows", 0), self.write("other", 50)
         runs, freeze = self.folder / "runs", self.folder / "freeze.json"
-        plan = [
-            (
-                name,
-                4,
-                training.TrainingSettings(hidden, 1, updates=2, evaluate_every=1),
-            )
-            for name, hidden in zip(experiment.candidates(100), ((8,), ()), strict=True)
-        ]
+        settings = training.TrainingSettings((), 1, updates=2, evaluate_every=1)
         common = ["--rehearsal", "--train", str(rows)]
-        with mock.patch.object(experiment, "_plan", return_value=plan):
+        with mock.patch.object(experiment, "_settings", return_value=settings):
             experiment.main(["train", *common, "--out", str(runs)])
         experiment.main(["freeze", *common, "--runs", str(runs), "--out", str(freeze)])
 
@@ -708,10 +770,10 @@ class ExperimentTests(TorchTestCase):
                     )
             zips.append(str(path))
 
-        def build(out: str) -> Path:
+        def build(out: str, *more: str) -> Path:
             path = self.folder / out
-            options = ["--use", "TRAIN", "--workers", "2", "--out", str(path)]
-            experiment.main(["build", "--rehearsal", *options, *zips])
+            options = ["--use", "TRAIN", "--workers", "2", "--out", str(path), *more]
+            experiment.main(["build", "--rehearsal", *options, "--", *zips])
             return path
 
         with mock.patch.dict(experiment.GAMES, TRAIN=20):
@@ -723,26 +785,25 @@ class ExperimentTests(TorchTestCase):
         self.assertEqual(summary["games"], 19)
         self.assertEqual(sum(summary["unreadable"].values()), 1)
         self.assertNotIn("Error", next(iter(summary["unreadable"])))
+        # 一覧にある対局は、選ぶ前に除く。
+        listed = self.folder / "used.jsonl"
+        listed.write_text(json.dumps({"game_id": str(uuid.UUID(int=0))}) + "\n")
+        with mock.patch.dict(experiment.GAMES, TRAIN=19):
+            path = build("excluded", "--exclude", str(listed))
+        summary = json.loads((path / "summary.json").read_text())
+        self.assertEqual((summary["games"], summary["excluded"]), (19, 1))
+        self.assertEqual(summary["unreadable"], {})
 
-    def test_plan_matches_the_protocol(self) -> None:
-        plan = experiment._plan(False)
+    def test_conditions_match_the_protocol(self) -> None:
         self.assertEqual(
-            [name for name, _, _ in plan],
-            [
-                "mlp-1000-421001",
-                "mlp-4000-421001",
-                "mlp-16000-421001",
-                "mlp-16000-421002",
-                "mlp-16000-421003",
-                "linear-16000-421001",
-            ],
+            experiment._settings(False),
+            training.TrainingSettings((), 421_001, 14_000, 1_400, 4_096, 0.001),
         )
-        for _, _, settings in plan:
-            self.assertEqual(
-                (settings.updates, settings.evaluate_every, settings.patience),
-                (28_000, 1_400, 3),
-            )
-            self.assertEqual((settings.batch, settings.learning_rate), (4_096, 0.001))
+        self.assertEqual(
+            experiment.GAMES,
+            {"TRAIN": 16_000, "SELECT": 1_000, "CAL": 4_000, "FINAL": 4_000},
+        )
+        self.assertEqual(experiment.DAYS["FINAL"], ("2026-12-26",))
 
 
 if __name__ == "__main__":

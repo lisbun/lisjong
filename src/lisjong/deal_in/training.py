@@ -4,6 +4,7 @@
 （対局ごとの行数とhash）の3つのfile。対局の順を保つので、先頭のK対局だけを使える。
 """
 
+import copy
 import hashlib
 import json
 import math
@@ -204,13 +205,15 @@ def _loss(network: DealInNetwork, rows: RowSet, index: Tensor) -> Tensor:
     return torch.stack(parts).sum()
 
 
+_AVERAGED_UPDATES = 500
+
+
 @dataclass(frozen=True, slots=True)
 class TrainingSettings:
     hidden: tuple[int, ...]
     seed: int
-    updates: int = 28_000
+    updates: int = 14_000
     evaluate_every: int = 1_400
-    patience: int = 3
     batch: int = 4_096
     learning_rate: float = 0.001
 
@@ -225,6 +228,7 @@ def train(
 ) -> tuple[DealInNetwork, list[dict[str, object]]]:
     """学習し、`evaluate`が最も小さかった時点の網と経過を返す。
 
+    学習率は余弦の形で下げる。評価して返すのは、直近の重みをならした移動平均の網。
     `deadline`は`time.monotonic()`の時刻。過ぎたら、または値が有限でなければ止める。
     """
     torch.manual_seed(settings.seed)
@@ -235,27 +239,38 @@ def train(
     optimizer = torch.optim.Adam(
         network.parameters(), lr=settings.learning_rate, fused=True
     )
+    schedule = torch.optim.lr_scheduler.LambdaLR(
+        optimizer,
+        lambda done: 0.5 * (1 + math.cos(math.pi * done / settings.updates)) + 0.01,
+    )
+    averaged = copy.deepcopy(network)
     size = min(settings.batch, len(rows))
     batches: list[Tensor] = []
     history: list[dict[str, object]] = []
-    best, best_state, waited, total = math.inf, None, 0, 0.0
+    best, best_state, total = math.inf, None, 0.0
     for update in range(1, settings.updates + 1):
         if not batches:
             shuffled = torch.randperm(len(rows), generator=order)
             batches = [b for b in shuffled.split(size) if len(b) == size]
-        network.train()
         # 行番号の順に読むと、fileの読み込みが速い。学習の結果は順番によらない。
         loss = _loss(network, rows, batches.pop().sort().values)
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
+        schedule.step()
+        with torch.no_grad():
+            torch._foreach_lerp_(
+                list(averaged.parameters()),
+                list(network.parameters()),
+                1 / min(update, _AVERAGED_UPDATES),
+            )
         total += float(loss.detach())
         if time.monotonic() > deadline:
             raise TimeoutError("the training time limit was exceeded")
         if update % settings.evaluate_every and update != settings.updates:
             continue
-        network.eval()
-        score = evaluate(network)
+        averaged.eval()
+        score = evaluate(averaged)
         since = (update - 1) % settings.evaluate_every + 1
         record = {"update": update, "train_loss": total / since, "select": score}
         if not (math.isfinite(score) and math.isfinite(total)):
@@ -264,15 +279,11 @@ def train(
         log(record)
         total = 0.0
         if score < best:
-            best, waited = score, 0
-            best_state = {k: v.clone() for k, v in network.state_dict().items()}
-        else:
-            waited += 1
-            if waited >= settings.patience:
-                break
-    network.load_state_dict(best_state)
-    network.eval()
-    return network, history
+            best = score
+            best_state = {k: v.clone() for k, v in averaged.state_dict().items()}
+    averaged.load_state_dict(best_state)
+    averaged.eval()
+    return averaged, history
 
 
 __all__ = [
