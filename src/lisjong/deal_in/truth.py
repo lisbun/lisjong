@@ -119,6 +119,7 @@ class TileDealInTruth:
     `available`がFalseの行は存在し得ない牌なので、学習と採点から除く（0にしない）。
     `shape`はロンできない牌で`None`。`bands`と`expected_points`はロンできる牌だけが
     持つ。立直者は裏ドラの平均なので、`bands`は1つの帯に決まらず確率になる。
+    `band_points`は帯ごとの「確率×点数」で、合計は`expected_points`に一致する。
     """
 
     tile: Tile
@@ -126,6 +127,7 @@ class TileDealInTruth:
     shape: DealInShape | None
     bands: tuple[Fraction, ...] | None
     expected_points: Fraction | None
+    band_points: tuple[Fraction, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,15 +330,19 @@ def deal_in_truth(state: DealInFullState) -> DealInTruth:
             rows.append(TileDealInTruth(tile, available, None, None, None))
             continue
         bands = [Fraction(0)] * BAND_COUNT
+        band_points = [Fraction(0)] * BAND_COUNT
         for probability, points in payments:
-            bands[point_band(points, is_dealer=is_dealer) - 1] += probability
+            band = point_band(points, is_dealer=is_dealer) - 1
+            bands[band] += probability
+            band_points[band] += probability * points
         rows.append(
             TileDealInTruth(
                 tile=tile,
                 available=True,
                 shape=classify_deal_in_shape(structural, tile.tile_type),
                 bands=tuple(bands),
-                expected_points=sum(p * points for p, points in payments),
+                expected_points=sum(band_points),
+                band_points=tuple(band_points),
             )
         )
     return DealInTruth(
