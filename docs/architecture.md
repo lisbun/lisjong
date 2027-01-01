@@ -396,6 +396,7 @@ exact / player-safe informationとlearned uncertaintyを混同しない。physic
 ## `records`
 
 `lisjong.records`は、MJAI形式の牌譜を読み、各時点で本人から見える状態を復元する。
+打牌ごとの予測の入力と、正解用の完全情報もここで組み立てる（`discards`）。
 牌譜は全員の手牌を含むため、予測とPolicyのコードからは読み込まない。
 [牌譜の復元](record-restoration.md)を正本とする。
 
