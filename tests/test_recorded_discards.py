@@ -17,10 +17,10 @@ from record_fixtures import (
 )
 
 from lisjong.belief.ron_legal_ground_truth import MissedRonState
-from lisjong.deal_in.rules import opening_hand_unchanged
+from lisjong.deal_in.rules import opening_hand_unchanged, remaining_draws
 from lisjong.deal_in.truth import deal_in_truth
 from lisjong.hand_evaluation.scoring import RiichiStatus
-from lisjong.policy_contract import Seat
+from lisjong.policy_contract import MeldKind, Seat
 from lisjong.records.discards import recorded_discards
 from lisjong.records.mjai_events import MjaiReplayError, UnsupportedReason
 from lisjong.records.mjai_tiles import tile_from_mjai
@@ -215,6 +215,24 @@ class LastDiscardTests(unittest.TestCase):
         self.assertEqual(records[-1].policy_input.round.live_wall_tiles_remaining, 0)
         with self.assertRaises(MjaiReplayError):
             list(recorded_discards([*events, *turn(2, "P")]))
+
+
+class RemainingDrawsTests(unittest.TestCase):
+    def test_public_count_matches_the_recorded_draws(self) -> None:
+        # チー・ポン・大明槓・暗槓・加槓をすべて含む。
+        records = list(recorded_discards(all_action_families_game()))
+        kinds = {
+            meld.kind
+            for recorded in records
+            for player in recorded.policy_input.players
+            for meld in player.melds
+        }
+        self.assertEqual(kinds, set(MeldKind))
+        for recorded in records:
+            public = recorded.policy_input
+            self.assertEqual(
+                remaining_draws(public), public.round.live_wall_tiles_remaining
+            )
 
 
 class RiichiLabRuleTests(unittest.TestCase):

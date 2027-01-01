@@ -21,8 +21,10 @@ from lisjong.deal_in.estimate import (
 from lisjong.deal_in.rules import (
     DealInPrediction,
     PredictionUnavailable,
+    certain_ron_illegal_tile_types,
     estimate_opponent_deal_in,
     possible_shapes,
+    remaining_draws,
 )
 from lisjong.policy_contract import (
     Discard,
@@ -234,10 +236,70 @@ class ZeroAndStatusTests(unittest.TestCase):
                 self.assertIs(row.zero_reason, reason)
                 self.assertTrue(row.zero_reason.is_certain)
 
-    def test_tile_passed_without_riichi_is_not_zero(self) -> None:
+    def test_tile_passed_since_the_last_discard_is_a_certain_zero(self) -> None:
         row = rows(estimate(policy_input(passed=("6p",))))[tiles("6p")[0]]
+        self.assertEqual(row.probabilities.deal_in, 0.0)
+        self.assertIs(row.zero_reason, ZeroReason.PASSED_SINCE_LAST_DISCARD)
+        self.assertTrue(row.zero_reason.is_certain)
+
+    def test_tile_passed_before_the_last_discard_is_not_zero(self) -> None:
+        observed = policy_input(river=(("9m", False), ("1s", False)))
+        players = list(observed.players)
+        # 相手の2打目（order 1）より前に通った6p。
+        players[1] = dataclasses.replace(
+            players[1],
+            discards=(
+                players[1].discards[0],
+                dataclasses.replace(players[1].discards[1], order=2),
+            ),
+        )
+        players[2] = dataclasses.replace(
+            players[2], discards=(Discard(tiles("6p")[0], False, 1, None),)
+        )
+        observed = dataclasses.replace(observed, players=tuple(players))
+        row = rows(estimate(observed))[tiles("6p")[0]]
         self.assertIsNone(row.zero_reason)
         self.assertGreater(row.probabilities.deal_in, 0.0)
+
+    def test_last_discard_keeps_tiles_passed_in_the_same_turn(self) -> None:
+        # 河底の役が付くので、役なしで通った牌も最後の打牌ではロンされ得る。
+        six = tiles("6p")[0]
+        for earlier, left in ((66, 1), (67, 0)):
+            for riichi in (RiichiState.NONE, RiichiState.ACCEPTED):
+                with self.subTest(left=left, riichi=riichi):
+                    observed = policy_input(passed=("6p",), riichi=riichi)
+                    players = list(observed.players)
+                    shift = {
+                        seat: tuple(
+                            dataclasses.replace(d, order=d.order + earlier)
+                            for d in players[seat].discards
+                        )
+                        for seat in (1, 2)
+                    }
+                    declared = earlier if riichi is RiichiState.ACCEPTED else None
+                    players[1] = dataclasses.replace(
+                        players[1],
+                        discards=shift[1],
+                        riichi_declaration_discard_order=declared,
+                    )
+                    players[2] = dataclasses.replace(players[2], discards=shift[2])
+                    players[3] = dataclasses.replace(
+                        players[3],
+                        discards=tuple(
+                            Discard(tiles("1z")[0], False, order, None)
+                            for order in range(earlier)
+                        ),
+                    )
+                    observed = dataclasses.replace(observed, players=tuple(players))
+                    self.assertEqual(remaining_draws(observed), left)
+                    zeros = certain_ron_illegal_tile_types(observed, OPPONENT)
+                    if riichi is RiichiState.ACCEPTED:
+                        expected = ZeroReason.PASSED_AFTER_RIICHI
+                    elif left:
+                        expected = ZeroReason.PASSED_SINCE_LAST_DISCARD
+                    else:
+                        expected = None
+                    self.assertIs(zeros.get(six.tile_type), expected)
 
     def test_unavailable_prediction_is_not_zero(self) -> None:
         for status in (DealInStatus.NOT_PROVIDED, DealInStatus.UNDETERMINED):
