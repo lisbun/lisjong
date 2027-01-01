@@ -591,40 +591,21 @@ class DeterminismAndErrorBoundaryTest(unittest.TestCase):
 
 
 class PolicyGenerationAndScopeTest(unittest.TestCase):
-    def test_all_eighteen_policy_generations_are_public(self) -> None:
+    def test_public_policy_names(self) -> None:
         import lisjong.policies as policies
 
         self.assertEqual(
             set(policies.__all__),
             {
-                "CheapFarGuardOpenHandYakuAwareCallPolicy",
                 "ClassicalAttackLimitedMawashiPolicy",
                 "FiniteHorizonCompletionPolicy",
                 "GenbutsuDefenseFiniteHorizonHandValueAwarePolicy",
                 "GenbutsuDefenseFiniteHorizonValueAwarePolicy",
                 "GenbutsuDefenseTwoStepUkeirePolicy",
                 "HandValueAwareTwoStepUkeirePolicy",
-                "HandValueTradeoffMechanismRiichiDefensePolicy",
-                "HandValueTradeoffTargetedHonorReleasePolicy",
-                "KeitenCallPlacementAwareSpeedCallPolicy",
-                "Kobalab0004BeliefPaijiaPolicy",
-                "Kobalab0004ReferencePolicy",
                 "MechanismRiichiDefenseYakuhaiCallPolicy",
                 "MinimalPolicy",
-                "OneShantenDefensePlacementAwareSpeedCallPolicy",
-                "OpenHandYakuAwareCallPolicy",
-                "PassedTileGenbutsuPlacementAwareSpeedCallPolicy",
-                "PlacementAwareSpeedCallSuitedPaijiaTiePolicy",
-                "SingleOpenGenbutsuPlacementAwareSpeedCallPolicy",
-                "PlacementAwareSpeedCallKobalab0004BeliefPaijiaDiscardPolicy",
-                "PlacementAwareSpeedCallKobalab0004DiscardPolicy",
                 "PlacementAwareSpeedCallPolicy",
-                "AllLastPlacementParameters",
-                "AllLastPlacementRiichiResponsePolicy",
-                "AllLastPlacementRules",
-                "all_last_placement_search_space",
-                "RiichiResponseHandValueParameters",
-                "RiichiResponseHandValuePlacementAwareSpeedCallPolicy",
                 "RiichiResponseParameters",
                 "RiichiResponsePlacementAwareSpeedCallPolicy",
                 "ShantenPolicy",
@@ -634,7 +615,6 @@ class PolicyGenerationAndScopeTest(unittest.TestCase):
                 "TwoStepUkeirePolicy",
                 "ValueAwareTwoStepUkeirePolicy",
                 "YakuhaiCallGenbutsuDefenseFiniteHorizonHandValueAwarePolicy",
-                "riichi_response_hand_value_search_space",
                 "riichi_response_search_space",
             },
         )

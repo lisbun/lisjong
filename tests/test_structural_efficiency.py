@@ -822,7 +822,6 @@ class CrossPolicyPrivateImportTest(unittest.TestCase):
     def test_promoted_semantics_are_imported_from_the_reusable_component(self) -> None:
         """旧private helperを使っていたconsumerが新componentへ依存する。"""
         expected_consumers = {
-            "all_last_placement_riichi_response.py",
             "attack_limited_mawashi_placement_aware_speed_call.py",
             "experimental_hand_belief_sensitivity.py",
             "finite_horizon_completion.py",
@@ -830,24 +829,14 @@ class CrossPolicyPrivateImportTest(unittest.TestCase):
             "genbutsu_defense_finite_horizon_value_aware.py",
             "genbutsu_defense_two_step_ukeire.py",
             "hand_value_aware_two_step_ukeire.py",
-            "hand_value_tradeoff_mechanism_riichi_defense.py",
-            "isolated_yakuhai_rr.py",
-            "keiten_call_placement_aware_speed_call.py",
             "mechanism_riichi_defense_offensive_efficiency_diagnostic.py",
             "mechanism_riichi_defense_yakuhai_call.py",
-            "one_shanten_defense_placement_aware_speed_call.py",
             "placement_aware_speed_call.py",
-            "placement_aware_speed_call_suited_paijia_tie.py",
-            "riichi_dama_branch.py",
-            "riichi_response_hand_value.py",
             "riichi_response_placement_aware_speed_call.py",
-            "single_open_genbutsu_placement_aware_speed_call.py",
-            "speed_call_analysis.py",
             "targeted_honor_release_terminal_progression.py",
             "terminal_shanten_progression_mechanism_riichi_defense.py",
             "two_step_ukeire.py",
             "value_aware_two_step_ukeire.py",
-            "yaku_tenpai_call_rr.py",
         }
         observed = {
             name

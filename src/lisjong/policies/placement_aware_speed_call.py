@@ -408,10 +408,7 @@ def _eligible_discard_actions(
 def _select_speed_call(
     decision: DecisionContext, parent_decision: PolicyDecision
 ) -> _SpeedCallCandidate | None:
-    """parentがPassした判断で、スピード鳴きとして選ぶcallを返す（なければNone）。
-
-    Policyの判断と`speed_call_analysis`が同じ経路を使うための唯一の実装。
-    """
+    """parentがPassした判断で、スピード鳴きとして選ぶcallを返す（なければNone）。"""
     if not isinstance(parent_decision.action, PassAction):
         return None
 

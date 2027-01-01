@@ -16,7 +16,7 @@ safe_tiles.safe_against_all_riichi_players  # すべてのリーチ者にロン�
 ```
 
 この関数を使うのは、未昇格の候補 `PassedTileGenbutsuPlacementAwareSpeedCallPolicy`
-（[passed-tile-genbutsu-candidate.md](passed-tile-genbutsu-candidate.md)）だけである。
+（[passed-tile-genbutsu-candidate.md](https://github.com/lisbun/lisjong/blob/3e6f591b26a2193e0ea82b3ff6f144fa6bbeb7fe/docs/passed-tile-genbutsu-candidate.md)）だけである。
 現Championの行動は変わらない。
 
 ## 意味

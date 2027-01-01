@@ -2,6 +2,8 @@
 
 > 以下は固定実験と当時の判断の記録。後続のArena #582・#583 / #588は完了。現行の[Learning Stableと評価根拠](policy-status.md)を参照。Overallは廃止し、再実行を求めない。
 
+> OFFLINE-EVALの実行（`l2a-offline-eval`）のコードとテストは、実験の終了後に`main`から削除した。必要な時は削除前のcommit [`3e6f591`](https://github.com/lisbun/lisjong/tree/3e6f591b26a2193e0ea82b3ff6f144fa6bbeb7fe) を使う。
+
 ## 現在地（2026-11-10 JST）
 
 設計・学習・OFFLINE-EVAL・動作確認は完了済み。1〜9節は当時の事前登録・実装契約であり、未着手一覧ではない。
@@ -561,7 +563,7 @@ C0固有層ではM1 0.726に対しM0 0.423である（B-TSは定義上0）。こ
 ## L2a後続の限定診断
 
 #324の集計定義、教師規則との静的照合、実行手順と実測結果は
-[限定CALL診断](learning-l2a-call-diagnostic.md)を参照。
+[限定CALL診断](https://github.com/lisbun/lisjong/blob/3e6f591b26a2193e0ea82b3ff6f144fa6bbeb7fe/docs/learning-l2a-call-diagnostic.md)を参照。
 
 #326の公開解析値を明示した限定開発比較は[公開解析値の限定開発比較](learning-l2a-public-call.md)を参照。
 

@@ -2,8 +2,7 @@
 
 Issue #184のLearning L0 vertical sliceと、Issue #189のL0.2 candidate-centric
 Learned Offense Policy（deterministic O0 guard + learned normal-discard candidate
-scorer）、Issue #191のL0.2a semantic-envelope Policy（exact牌効率hierarchyを
-selection constraintとし、#189 scorerはresidual choiceだけを担当）を提供する。
+scorer）を提供する。
 
 ```text
 versioned player-safe source record   (lisjong-arena producer)
@@ -109,22 +108,6 @@ from lisjong.learning.dataset import (
     read_dataset,
     verify_dataset,
 )
-from lisjong.learning.envelope_diagnostics import (
-    ENVELOPE_INVALID,
-    ENVELOPE_READY,
-    classify_semantic_envelope_result,
-    evaluate_semantic_envelope_policy,
-    evaluate_semantic_envelope_policy_by_game,
-)
-from lisjong.learning.envelope_policy import (
-    SEMANTIC_ENVELOPE_IDENTITY,
-    SemanticEnvelopeDecision,
-    SemanticEnvelopeOffensePolicy,
-    SemanticEnvelopeRuntime,
-    load_semantic_envelope_policy_factory,
-    semantic_envelope_runtime_identity,
-    semantic_envelope_survivors,
-)
 from lisjong.learning.errors import (
     CandidateFeatureError,
     DatasetError,
@@ -133,7 +116,6 @@ from lisjong.learning.errors import (
     LearningError,
     MissingLearningDependencyError,
     ModelArtifactError,
-    OutcomeSourceError,
     SourceRecordError,
     TrainingError,
     UnsupportedSourceSchemaError,
@@ -146,54 +128,10 @@ from lisjong.learning.features import (
     feature_specification,
 )
 from lisjong.learning.model import MODEL_ARCHITECTURE, ModelConfig
-from lisjong.learning.outcome_q_artifact import (
-    OUTCOME_Q_ARTIFACT_SCHEMA,
-    OUTCOME_Q_CHECKPOINT_RULE,
-    LoadedOutcomeQArtifact,
-    load_outcome_q_artifact,
-)
-from lisjong.learning.outcome_q_dataset import (
-    OutcomeQRows,
-    materialize_outcome_q_rows,
-    outcome_q_preflight,
-)
-from lisjong.learning.outcome_q_policy import (
-    OutcomeQPolicyLoader,
-    OutcomeQRuntime,
-    load_outcome_q_policy_factory,
-    outcome_q_runtime_identity,
-)
-from lisjong.learning.outcome_q_training import (
-    OutcomeQTrainingConfig,
-    train_outcome_q,
-)
-from lisjong.learning.outcome_source import (
-    ENGINE_OUTCOME_SOURCE_SCHEMA,
-    EXPLORATION_TOKEN_IDENTITY,
-    OUTCOME_OBJECTIVE_IDENTITY,
-    OUTCOME_SOURCE_SCHEMA,
-    OUTCOME_TARGET_IDENTITY,
-    FocalOutcomeSource,
-    OutcomeTargetRow,
-    OutcomeTargets,
-    build_outcome_targets,
-    read_outcome_source,
-    summarize_outcome_targets,
-)
 from lisjong.learning.policy import (
     LearnedOffensePolicy,
     LearnedPolicyRuntime,
     load_learned_policy_factory,
-)
-from lisjong.learning.residual_baseline import (
-    CONSTANT_RESIDUAL_RUNTIME_IDENTITY,
-    CONSTANT_RESIDUAL_SCORER_IDENTITY,
-    ConstantResidualRuntime,
-)
-from lisjong.learning.residual_exploration import (
-    RESIDUAL_EXPLORATION_BEHAVIOR_IDENTITY,
-    ResidualExplorationDecision,
-    select_residual_exploration,
 )
 from lisjong.learning.source_record import (
     EXPECTED_ALLOCATION_OWNER_REPOSITORY,
@@ -216,37 +154,6 @@ from lisjong.learning.training import (
 )
 
 __all__ = [
-    "OUTCOME_Q_ARTIFACT_SCHEMA",
-    "OUTCOME_Q_CHECKPOINT_RULE",
-    "LoadedOutcomeQArtifact",
-    "OutcomeQRows",
-    "OutcomeQPolicyLoader",
-    "OutcomeQRuntime",
-    "OutcomeQTrainingConfig",
-    "load_outcome_q_artifact",
-    "load_outcome_q_policy_factory",
-    "materialize_outcome_q_rows",
-    "outcome_q_preflight",
-    "outcome_q_runtime_identity",
-    "train_outcome_q",
-    "OutcomeSourceError",
-    "ENGINE_OUTCOME_SOURCE_SCHEMA",
-    "EXPLORATION_TOKEN_IDENTITY",
-    "OUTCOME_OBJECTIVE_IDENTITY",
-    "OUTCOME_SOURCE_SCHEMA",
-    "OUTCOME_TARGET_IDENTITY",
-    "FocalOutcomeSource",
-    "OutcomeTargetRow",
-    "OutcomeTargets",
-    "build_outcome_targets",
-    "read_outcome_source",
-    "summarize_outcome_targets",
-    "CONSTANT_RESIDUAL_RUNTIME_IDENTITY",
-    "CONSTANT_RESIDUAL_SCORER_IDENTITY",
-    "ConstantResidualRuntime",
-    "RESIDUAL_EXPLORATION_BEHAVIOR_IDENTITY",
-    "ResidualExplorationDecision",
-    "select_residual_exploration",
     "CANDIDATE_ARTIFACT_SCHEMA",
     "CANDIDATE_DATASET_SCHEMA",
     "CANDIDATE_ENCODING_DIMENSION",
@@ -255,8 +162,6 @@ __all__ = [
     "CANDIDATE_LABEL_SEMANTICS",
     "CANDIDATE_SCORER_ARCHITECTURE",
     "DATASET_SCHEMA",
-    "ENVELOPE_INVALID",
-    "ENVELOPE_READY",
     "EXPECTED_ALLOCATION_OWNER_REPOSITORY",
     "FEATURE_DIMENSION",
     "FEATURE_IDENTITY",
@@ -264,7 +169,6 @@ __all__ = [
     "MODEL_ARTIFACT_SCHEMA",
     "OFFLINE_GATE",
     "SECOND_STEP_REQUEST_POLICY",
-    "SEMANTIC_ENVELOPE_IDENTITY",
     "SOURCE_RECORD_SCHEMA_V1",
     "SOURCE_RECORD_SCHEMA_V2",
     "SUPPORTED_SOURCE_RECORD_SCHEMAS",
@@ -295,9 +199,6 @@ __all__ = [
     "PlayerSafeSourceRecord",
     "StreamingSourceRecord",
     "SecondStepStatus",
-    "SemanticEnvelopeDecision",
-    "SemanticEnvelopeOffensePolicy",
-    "SemanticEnvelopeRuntime",
     "SourceDecision",
     "SourceGame",
     "SourceRecordError",
@@ -308,11 +209,8 @@ __all__ = [
     "build_scorer_candidates",
     "candidate_encoding_fingerprint",
     "classify_offline_result",
-    "classify_semantic_envelope_result",
     "encode_candidates",
     "evaluate_candidate_policy",
-    "evaluate_semantic_envelope_policy",
-    "evaluate_semantic_envelope_policy_by_game",
     "feature_fingerprint",
     "feature_specification",
     "legal_discard_candidates",
@@ -320,7 +218,6 @@ __all__ = [
     "load_candidate_scorer_policy_factory",
     "load_learned_policy_factory",
     "load_model_artifact",
-    "load_semantic_envelope_policy_factory",
     "materialize_candidate_dataset",
     "materialize_dataset",
     "open_source_record",
@@ -332,8 +229,6 @@ __all__ = [
     "verify_candidate_dataset",
     "verify_dataset",
     "seed_membership_identity",
-    "semantic_envelope_runtime_identity",
-    "semantic_envelope_survivors",
     "train_behavior_cloning",
     "train_candidate_scorer",
     "validate_allocation_binding",
