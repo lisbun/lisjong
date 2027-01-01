@@ -54,6 +54,8 @@ MLP = (256, 256)
 SIZES = (1_000, 4_000, 16_000)
 LINEAR_MARGIN = 0.01
 TRAINING_SECONDS = 6 * 3600
+THREADS = 8
+"""計算の分け方で丸めが変わり、学習結果も変わるので、環境によらず固定する。"""
 BUILD_SECONDS = {"TRAIN": 3 * 3600, "SELECT": 3 * 3600, "FINAL": 3600}
 
 
@@ -69,14 +71,13 @@ def _sha256(path: Path) -> str:
 
 
 def _usage(started: float) -> dict[str, float]:
+    """経過時間と、このprocessの最大メモリ。buildの並列processは含まない。"""
     import resource  # Linuxだけにある
 
     own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    child = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     return {
         "seconds": round(time.monotonic() - started, 1),
         "max_rss_gb": round(own / 1024**2, 2),
-        "max_child_rss_gb": round(child / 1024**2, 2),
     }
 
 
@@ -267,8 +268,20 @@ def _used_games(rows: training.RowSet, size: int) -> int:
     return min(size, rows.game_count)
 
 
+def _make_repeatable() -> None:
+    import torch
+
+    torch.set_num_threads(THREADS)
+    # 要素ごとの関数は、process内の最初の1回だけ丸めが変わることがあるので、空で呼ぶ。
+    for dtype in (torch.float32, torch.float64):
+        values = torch.full((300_000,), 0.5, dtype=dtype)
+        for function in (torch.sqrt, torch.exp, torch.log, torch.log1p, torch.sigmoid):
+            function(values)
+
+
 def train(options) -> None:
     started = time.monotonic()
+    _make_repeatable()
     _check_rows(options.train, "TRAIN", options.rehearsal)
     select_path = _select_rows(options)
     options.out.mkdir()
@@ -323,6 +336,7 @@ def choose(best: dict[str, float], largest: int) -> str:
 
 
 def freeze(options) -> None:
+    _make_repeatable()
     _check_rows(options.train, "TRAIN", options.rehearsal)
     select_path = _select_rows(options)
     report = json.loads((options.runs / "report.json").read_text(encoding="utf-8"))
@@ -371,6 +385,7 @@ def judge(options) -> None:
     import torch
 
     started = time.monotonic()
+    _make_repeatable()
     if _sha256(options.freeze) != options.freeze_sha256:
         raise SystemExit("STOP: the freeze file differs from the recorded hash")
     frozen = json.loads(options.freeze.read_text(encoding="utf-8"))

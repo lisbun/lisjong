@@ -230,7 +230,11 @@ def train(
     torch.manual_seed(settings.seed)
     order = torch.Generator().manual_seed(settings.seed)
     network = DealInNetwork(settings.hidden)
-    optimizer = torch.optim.Adam(network.parameters(), lr=settings.learning_rate)
+    # 通常のAdamが使うsqrtは、process内の最初の1回だけ丸めが変わることがあり、
+    # 再実行で重みが一致しない。fusedは計算式が同じで、その関数を使わない。
+    optimizer = torch.optim.Adam(
+        network.parameters(), lr=settings.learning_rate, fused=True
+    )
     size = min(settings.batch, len(rows))
     batches: list[Tensor] = []
     history: list[dict[str, object]] = []
