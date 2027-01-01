@@ -1,6 +1,6 @@
 # 放銃率の定義・正解・モデル
 
-[lisbun/lisjong#421](https://github.com/lisbun/lisjong/issues/421) の、定義・出力の型・公開情報の規則・正解作成・モデル・学習と判定の仕様。**初版（`deal-in-model-v1`）は15区分中3区分だけが[合格](https://github.com/lisbun/lisjong/issues/421#issuecomment-8280803900)した。次の版（`deal-in-model-v2`）は判定前で、採用したモデルはない。** 棋力への効果は主張しない。
+[lisbun/lisjong#421](https://github.com/lisbun/lisjong/issues/421) の、定義・出力の型・公開情報の規則・正解作成・モデル・学習と判定の仕様。**採用したモデルは、2026-12-26の判定で15区分中14区分が[合格](https://github.com/lisbun/lisjong/issues/421#issuecomment-8289801446)した `deal-in-model-v2`（初版は3区分）。** 棋力への効果は主張しない。
 
 対象は「判断者がこの1打で牌tを切ったら、相手1人にロンされる確率」。相手はロンできる時に必ずロンすると仮定する。局末までに放銃する確率ではなく、複数の相手の合計を「誰かに放銃する率」として扱わない。
 
@@ -9,12 +9,13 @@
 | `lisjong.deal_in.estimate` | 待ち形・点数帯の定義、出力の型 | 扱わない |
 | `lisjong.deal_in.rules` | 公開情報による0と提供状態、予測から出力への組立て | 扱わない |
 | `lisjong.deal_in.features` | モデルの入力、切れる牌、比較対象の牌の分類 | 扱わない |
+| `lisjong.deal_in.provision` | 合格した区分だけを提供する窓口。表示側が使う | 扱わない |
 | `lisjong.deal_in.network` | モデルと保存形式（PyTorch） | 扱わない |
 | `lisjong.deal_in.truth` | 正解作成。学習と採点だけが使う | 使う |
 | `lisjong.deal_in.examples` | 牌譜から学習・採点用の行を作る | 使う |
 | `lisjong.deal_in.training` / `scoring` / `calibration` | 行の読み込みと学習／比較対象・採点・合否／区分ごとの補正（PyTorch） | 正解だけ使う |
 
-`estimate` / `rules` / `features` / `network` は、`truth`・`examples`・既存の正解module・`lisjong.learning` を間接的にも読み込まない（自動テストで検出する）。このため `lisjong.belief` の正解builderの再exportは、参照された時だけ読み込む。
+`estimate` / `rules` / `features` / `provision` / `network` は、`truth`・`examples`・既存の正解module・`lisjong.learning` を間接的にも読み込まない（自動テストで検出する）。このため `lisjong.belief` の正解builderの再exportは、参照された時だけ読み込む。
 
 ## 定義（`deal-in-next-discard-v1`）
 
@@ -84,6 +85,17 @@
 学習の後に、出力を区分ごとに補正する。聴牌は加算と倍率、待ち形は形ごとの加算と共通の倍率、点数帯は帯ごとの加算で、合計を1にする前に掛けるので、内訳の合計と放銃率は一致したままになる。係数は、学習にも打ち切りにも使っていない対局で決める。待ち形の係数は、切れる牌の対数損失（ロンできない牌は「放銃しない」、ロンできる牌は「その待ち形で放銃する」の確率）が小さくなるように選ぶ。立直者の聴牌確率は1のままにする。`DealInModel.predict` の結果を `estimate_opponent_deal_in` に渡す。
 
 保存は `manifest.json` と `weights.f32` だけで、定義・大きさ・hashが違えば読み込みを拒否する。
+
+## 提供（`provided_deal_in`）
+
+表示側は `lisjong.deal_in.provision.provided_deal_in` だけを使う。採用したモデルの識別子と、合格しなかった区分を固定し、識別子が違うモデルは拒否する。重みはGitに入れない。
+
+| 提供しないもの | 区分 |
+|---|---|
+| 放銃率・期待失点・内訳 | 副露3以上の1〜6巡目（`NOT_PROVIDED`） |
+| 待ち形別・点数帯別の内訳だけ | 副露1の1〜6巡目、副露2の7〜12巡目、副露3以上の13巡目以降（`breakdown_provided` がFalse） |
+
+行動の記録に欠落がある相手は `UNDETERMINED`。どちらの場合も、規則で確実な0の牌だけは値を持つ。判定は手牌にある牌で行ったので、手牌にない牌の値は参考とする。
 
 ## 学習と判定
 

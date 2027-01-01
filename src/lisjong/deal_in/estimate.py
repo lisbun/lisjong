@@ -195,6 +195,8 @@ class OpponentDealIn:
 
     `status`は相手全体の提供状態。未提供・判定不能でも、確実に0と分かる牌の行だけは
     値を持つ。`reason`は提供できない理由で、提供時は空文字列とする。
+    `breakdown_provided`は、待ち形別・点数帯別の内訳も判定の基準を満たしたか。
+    Falseなら、表示側は内訳を未提供とし、放銃率と期待失点だけを使う。
     """
 
     decision_id: str
@@ -205,8 +207,13 @@ class OpponentDealIn:
     tenpai: float | None
     candidates: tuple[CandidateDealIn, ...]
     definition: str = DEAL_IN_DEFINITION
+    breakdown_provided: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.breakdown_provided) is not bool:
+            raise TypeError("breakdown_provided must be a bool")
+        if self.breakdown_provided and self.status is not DealInStatus.PROVIDED:
+            raise ValueError("a breakdown needs a provided opponent")
         if not isinstance(self.decision_id, str) or not self.decision_id:
             raise ValueError("decision_id must be a non-empty str")
         if not isinstance(self.opponent, Seat):
