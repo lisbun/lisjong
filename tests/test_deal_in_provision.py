@@ -49,20 +49,22 @@ class ProvisionTests(unittest.TestCase):
         results = {cell: self.run_cell(*cell) for cell in every}
         self.assertEqual(
             {c for c, r in results.items() if r.status is not DealInStatus.PROVIDED},
-            {("open3", "01-06")},
+            {("open3", "13-")},
         )
         self.assertEqual(
             {c for c, r in results.items() if not r.breakdown_provided},
             {
-                ("open3", "01-06"),
                 ("open1", "01-06"),
                 ("open2", "07-12"),
+                ("open2", "13-"),
+                ("open3", "01-06"),
+                ("open3", "07-12"),
                 ("open3", "13-"),
             },
         )
 
     def test_a_failed_cell_has_no_number_except_certain_zeros(self) -> None:
-        result = self.run_cell("open3", "01-06")
+        result = self.run_cell("open3", "13-")
         self.assertIs(result.status, DealInStatus.NOT_PROVIDED)
         self.assertTrue(result.reason)
         self.model.predict.assert_not_called()
@@ -76,14 +78,12 @@ class ProvisionTests(unittest.TestCase):
             for t in "567"
         )
         river = tuple((text, False) for text in ("9m", "1p", "1s"))
-        for count, status in (
-            (2, DealInStatus.PROVIDED),
-            (3, DealInStatus.NOT_PROVIDED),
-        ):
+        for count, breakdown in ((2, True), (3, False)):
             with self.subTest(melds=count):
                 public = policy_input(river=river, melds=melds[:count])
                 result = self.provide(public, *(Action.HAND,) * len(river))
-                self.assertIs(result.status, status)
+                self.assertIs(result.status, DealInStatus.PROVIDED)
+                self.assertIs(result.breakdown_provided, breakdown)
 
     def test_an_unjudged_model_is_rejected(self) -> None:
         self.model.identity = "deal-in:other"
@@ -97,8 +97,11 @@ class ProvisionTests(unittest.TestCase):
 
     def test_an_untouched_hand_is_zero_even_in_a_failed_cell(self) -> None:
         unchanged = policy_input(river=(("9m", True),))
-        number = LAYERS.index("open3")
-        with mock.patch.object(provision, "layer_index", return_value=number):
+        layer, band = LAYERS.index("open3"), TURN_BANDS.index("13-")
+        with (
+            mock.patch.object(provision, "layer_index", return_value=layer),
+            mock.patch.object(provision, "turn_band_index", return_value=band),
+        ):
             result = self.provide(unchanged, Action.TSUMOGIRI)
         self.assertIs(result.status, DealInStatus.PROVIDED)
         self.assertEqual(result.tenpai, 0.0)
