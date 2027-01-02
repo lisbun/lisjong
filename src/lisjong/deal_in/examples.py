@@ -29,7 +29,7 @@ from lisjong.deal_in.rules import certain_ron_illegal_tile_types, opening_hand_u
 from lisjong.deal_in.truth import deal_in_truth
 from lisjong.records.discards import recorded_discards
 
-ROW_DEFINITION = "deal-in-rows-v2"
+ROW_DEFINITION = "deal-in-rows-v3"
 EXCLUDED = 255
 """規則（残り枚数と振聴）で確実に0、または存在し得ない牌。学習からも採点からも除く。"""
 

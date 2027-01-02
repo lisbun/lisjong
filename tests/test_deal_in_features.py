@@ -22,6 +22,7 @@ from lisjong.deal_in.features import (
 )
 from lisjong.deal_in.rules import certain_ron_illegal_tile_types
 from lisjong.policy_contract import Seat
+from lisjong.policy_contract.wind import Wind
 from lisjong.records.discards import recorded_discards
 from lisjong.records.mjai_tiles import tile_from_mjai
 
@@ -110,6 +111,57 @@ class EncodeTests(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 self.assertEqual(row[name], value)
+
+    def test_south_three_and_all_last_have_their_own_conditions(self) -> None:
+        recorded = last(self.EVENTS)
+
+        def flags(wind, number, scores, sticks=0, honba=0, dealer=Seat.SEAT_0):
+            public = recorded.policy_input
+            players = tuple(
+                dataclasses.replace(player, score=score)
+                for player, score in zip(public.players, scores, strict=True)
+            )
+            state = dataclasses.replace(
+                public.round,
+                round_wind=wind,
+                hand_number=number,
+                riichi_sticks=sticks,
+                honba=honba,
+                dealer_seat=dealer,
+            )
+            changed = dataclasses.replace(public, players=players, round=state)
+            row = encoded(dataclasses.replace(recorded, policy_input=changed), 2)
+            found = {
+                name for name in row if name[:6] in ("south3", "all_la") and row[name]
+            }
+            return row["after_east"], found
+
+        level = (25000, 25000, 25000, 25000)
+        self.assertEqual(flags(Wind.EAST, 4, level), (0, set()))
+        self.assertEqual(flags(Wind.EAST, 3, level), (0, set()))
+        self.assertEqual(flags(Wind.SOUTH, 2, level), (1, set()))
+        for wind, number, stage in (
+            (Wind.SOUTH, 3, "south3"),
+            (Wind.SOUTH, 4, "all_last"),
+            (Wind.WEST, 1, "all_last"),
+            (Wind.WEST, 3, "all_last"),
+        ):
+            for scores, sticks, honba, expected in (
+                ((20000, 20000, 40000, 20000), 0, 0, {"target_top"}),
+                # 1,000点の和了では並ぶだけ。供託か本場があれば上回る。
+                ((30000, 24000, 29000, 17000), 0, 0, {"target_within_mangan"}),
+                ((30000, 23000, 29000, 17000), 1, 0, {"target_cheap_win"}),
+                ((30000, 24000, 29000, 17000), 0, 1, {"target_cheap_win"}),
+                ((40000, 20000, 20000, 20000), 0, 0, set()),
+            ):
+                with self.subTest(wind=wind, number=number, scores=scores):
+                    self.assertEqual(
+                        flags(wind, number, scores, sticks, honba),
+                        (1, {stage, *(f"{stage}_{x}" for x in expected)}),
+                    )
+        self.assertIn(
+            "all_last_target_dealer", flags(Wind.WEST, 3, level, dealer=Seat.SEAT_2)[1]
+        )
 
     def test_ambiguous_live_wall_count_is_not_used(self) -> None:
         recorded = last(self.EVENTS)

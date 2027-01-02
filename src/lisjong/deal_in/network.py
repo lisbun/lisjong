@@ -41,7 +41,7 @@ from lisjong.deal_in.rules import DealInPrediction, certain_ron_illegal_tile_typ
 from lisjong.policy_contract.policy_input import PolicyInput
 from lisjong.policy_contract.seat import Seat
 
-MODEL_SCHEMA = "deal-in-model-v2"
+MODEL_SCHEMA = "deal-in-model-v3"
 CELL_COUNT = len(LAYERS) * len(TURN_BANDS)
 """区分の数。番号は「層の番号×3＋巡目の番号」。"""
 SHAPE_COUNT = len(DealInShape)
@@ -63,14 +63,26 @@ def feature_cells(features: Tensor) -> Tensor:
     return layer * len(TURN_BANDS) + (turn > 6).long() + (turn > 12).long()
 
 
-def shift_shapes(log: Tensor, values: Tensor) -> Tensor:
+def log_wait_total(log: Tensor) -> Tensor:
+    """待ち形の対数確率(行, 34, 6)から、聴牌時にロンできる牌の数の見込みの対数。
+
+    牌ごとの予測は互いを見ないので、手がかりが重なると合計が実際の待ちの数を超える。
+    """
+    return (1.0 - log[..., 0].exp()).sum(-1).clamp(min=0.05).log()
+
+
+def shift_shapes(log: Tensor, values: Tensor, total: Tensor) -> Tensor:
     """待ち形の対数確率(…, 6)を補正する。合計は1、成立しない待ち形は0のまま。
 
-    `values`は待ち形1〜5の加算値と、全体に掛ける値。
+    `values`は待ち形1〜5の加算値、全体に掛ける値、`total`（`log_wait_total`）の1次と
+    2次の係数。
     """
     possible = log.isfinite()
-    scaled = log.masked_fill(~possible, 0.0) * values[..., SHAPE_COUNT:]
+    scale, first, second = values[..., SHAPE_COUNT:].split(1, dim=-1)
+    total = total.unsqueeze(-1)
+    scaled = log.masked_fill(~possible, 0.0) * scale
     moved = scaled[..., 1:] + values[..., :SHAPE_COUNT]
+    moved = moved + first * total + second * total**2
     scaled = torch.cat([scaled[..., :1], moved], dim=-1)
     return scaled.masked_fill(~possible, -torch.inf).log_softmax(-1)
 
@@ -96,14 +108,15 @@ class DealInNetwork(nn.Module):
         self.register_buffer(
             "scale", 1.0 / torch.tensor(FEATURE_SCALES), persistent=False
         )
-        # 区分ごとの補正。聴牌は(加算, 倍率)、待ち形は(加算×5, 倍率)、点数帯は加算×7。
+        # 区分ごとの補正。聴牌は(加算, 倍率)、待ち形は(加算×5, 倍率,
+        # 待ちの数の見込みの係数×2)、点数帯は加算×7。
         self.calibrated = False
         self.register_buffer(
             "tenpai_calibration", torch.tensor([[0.0, 1.0]] * CELL_COUNT)
         )
         self.register_buffer(
             "shape_calibration",
-            torch.tensor([[0.0] * SHAPE_COUNT + [1.0]] * CELL_COUNT),
+            torch.tensor([[0.0] * SHAPE_COUNT + [1.0, 0.0, 0.0]] * CELL_COUNT),
         )
         self.register_buffer("band_calibration", torch.zeros(CELL_COUNT, BAND_COUNT))
 
@@ -133,7 +146,8 @@ class DealInNetwork(nn.Module):
         if not self.calibrated:
             return log
         values = self.shape_calibration[self.cells(hidden)].double()
-        return shift_shapes(log.double(), values.unsqueeze(1))
+        log = log.double()
+        return shift_shapes(log, values.unsqueeze(1), log_wait_total(log).unsqueeze(1))
 
     def band_logits(self, hidden: Tensor) -> Tensor:
         """(行, 37, 待ち形5, 点数帯7)。"""
@@ -282,6 +296,7 @@ __all__ = [
     "DealInNetwork",
     "feature_cells",
     "load_model",
+    "log_wait_total",
     "save_model",
     "shift_shapes",
 ]

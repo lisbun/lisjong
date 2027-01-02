@@ -22,8 +22,9 @@ from lisjong.policy_contract.policy_input import PolicyInput
 from lisjong.policy_contract.riichi import RiichiState
 from lisjong.policy_contract.seat import Seat
 from lisjong.policy_contract.tile import Tile, TileCategory, TileType
+from lisjong.policy_contract.wind import Wind
 
-FEATURE_DEFINITION = "deal-in-public-features-v1"
+FEATURE_DEFINITION = "deal-in-public-features-v2"
 
 TILE_TYPES = tuple(
     TileType(category, rank)
@@ -61,7 +62,18 @@ _RED_CHANNELS = ("own", "unseen", "target_river", "target_meld")
 _SCALARS = (
     ("turn", 18),
     ("remaining_draws", 70),
-    *((f"round_wind_{i}", 1) for i in range(4)),
+    ("after_east", 1),
+    *(
+        (f"{stage}{part}", 1)
+        for stage in ("south3", "all_last")
+        for part in (
+            "",
+            "_target_top",
+            "_target_cheap_win",
+            "_target_within_mangan",
+            "_target_dealer",
+        )
+    ),
     *((f"target_wind_{i}", 1) for i in range(4)),
     *((f"self_wind_{i}", 1) for i in range(4)),
     *((f"target_position_{i}", 1) for i in range(1, 4)),
@@ -219,6 +231,40 @@ def tile_classes(
     return bytes(result)
 
 
+def closing_flags(policy_input: PolicyInput, opponent: Seat) -> dict[str, bool]:
+    """相手から見た、ラス前（南3局）とオーラスの条件。
+
+    南4局と、西入後の全ての局をオーラスとする。
+
+    西入後は例が少なく、点数の条件で手の作り方が変わる点は南4局と同じなので分けない。
+    `cheap_win`は1,000点（本場・供託を足す）の和了でトップ、`within_mangan`は8,000点の
+    和了までならトップになること。誰から和了るかによる差は数えない。
+    """
+    state = policy_input.round
+    scores = [player.score for player in policy_input.players]
+    own = scores.pop(int(opponent))
+    last = state.round_wind in (Wind.WEST, Wind.NORTH) or (
+        state.round_wind is Wind.SOUTH and state.hand_number == 4
+    )
+    extra = 1000 * state.riichi_sticks + 300 * state.honba
+    best = max(scores)
+    top = own > best
+    cheap = not top and own + 1000 + extra > best
+    parts = {
+        "": True,
+        "_target_top": top,
+        "_target_cheap_win": cheap,
+        "_target_within_mangan": (not top and not cheap and own + 8000 + extra > best),
+        "_target_dealer": opponent == state.dealer_seat,
+    }
+    south3 = state.round_wind is Wind.SOUTH and state.hand_number == 3
+    return {
+        f"{stage}{name}": here and value
+        for stage, here in (("south3", south3), ("all_last", last))
+        for name, value in parts.items()
+    }
+
+
 def _dora_type(indicator: TileType) -> TileType:
     if indicator.category is not TileCategory.HONOR:
         return TileType(indicator.category, indicator.rank % 9 + 1)
@@ -308,7 +354,9 @@ def encode(
     dealer = round_state.dealer_seat
     put("turn", len(players[own_seat].discards) + 1)
     put("remaining_draws", remaining_draws(policy_input))
-    put(f"round_wind_{wind_index(round_state.round_wind)}", 1)
+    put("after_east", round_state.round_wind is not Wind.EAST)
+    for name, value in closing_flags(policy_input, opponent).items():
+        put(name, value)
     put(f"target_wind_{wind_index(wind_for_seat(opponent, dealer))}", 1)
     put(f"self_wind_{wind_index(wind_for_seat(policy_input.self_seat, dealer))}", 1)
     put(f"target_position_{(target - own_seat) % 4}", 1)
@@ -335,6 +383,7 @@ __all__ = [
     "TILE_TYPES",
     "TURN_BANDS",
     "after_call",
+    "closing_flags",
     "discardable_tiles",
     "encode",
     "layer_index",
