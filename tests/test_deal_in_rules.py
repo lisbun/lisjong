@@ -367,12 +367,54 @@ class ZeroAndStatusTests(unittest.TestCase):
         remaining[33] = 0
         chun = TileType(TileCategory.HONOR, 7)
         self.assertEqual(
-            possible_shapes(chun, remaining, has_melds=False),
+            possible_shapes(chun, remaining, has_melds=False, zeros=()),
             (False, False, False, False, True),
         )
-        self.assertFalse(any(possible_shapes(chun, remaining, has_melds=True)))
+        self.assertFalse(
+            any(possible_shapes(chun, remaining, has_melds=True, zeros=()))
+        )
         remaining[0] = 0
-        self.assertFalse(any(possible_shapes(chun, remaining, has_melds=False)))
+        self.assertFalse(
+            any(possible_shapes(chun, remaining, has_melds=False, zeros=()))
+        )
+
+    def test_a_ryanmen_is_impossible_when_its_other_side_is_safe(self) -> None:
+        def shapes(text: str, *safe: str) -> tuple[bool, ...]:
+            return possible_shapes(
+                tiles(text)[0].tile_type,
+                [4] * 34,
+                has_melds=True,
+                zeros={tiles(other)[0].tile_type for other in safe},
+            )
+
+        rest = (True, True, True)
+        # 78mの9mは、6mが現物なら振聴。45sの6sと78sの6sは、3sと9sで別々に決まる。
+        self.assertEqual(shapes("9m"), (True, False, False, True, True))
+        self.assertEqual(shapes("9m", "6m"), (False, False, False, True, True))
+        self.assertEqual(shapes("6s", "3s"), (False, True, *rest))
+        self.assertEqual(shapes("6s", "9s"), (True, False, *rest))
+        self.assertEqual(shapes("6s", "3s", "9s"), (False, False, *rest))
+        # 辺張（12の3、89の7）に反対側の牌はない。
+        self.assertEqual(shapes("3p", "6p"), (True, False, *rest))
+        self.assertEqual(shapes("7p", "4p"), (False, True, *rest))
+        # 違う色と、両面の反対側でない牌は関係しない。
+        self.assertEqual(shapes("6s", "3m", "9p", "4s", "5s"), (True, True, *rest))
+
+    def test_the_output_has_no_ryanmen_through_a_safe_tile(self) -> None:
+        for observed, reason in (
+            (policy_input(river=(("6p", False),)), "own discard"),
+            (policy_input(passed=("6p",), riichi=RiichiState.ACCEPTED), "riichi"),
+            (policy_input(passed=("6p",)), "same turn"),
+        ):
+            with self.subTest(reason=reason):
+                shapes = rows(estimate(observed))[tiles("9p")[0]].probabilities.shapes
+                self.assertEqual(shapes[0], 0.0)
+                self.assertGreater(shapes[4], 0.0)
+        # 記録に欠落があれば、同巡に通った牌は反対側の根拠にも使わない。
+        gap = estimate(
+            policy_input(passed=("6p",)), observed_activity=activity(Action.GAP)
+        )
+        self.assertGreater(rows(gap)[tiles("9p")[0]].probabilities.shapes[0], 0.0)
 
 
 class OpeningHandTests(unittest.TestCase):
