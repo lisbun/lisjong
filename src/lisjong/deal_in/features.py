@@ -186,11 +186,17 @@ def discardable_tiles(policy_input: PolicyInput) -> frozenset[Tile]:
 def shape_masks(
     policy_input: PolicyInput, opponent: Seat, zeros: Mapping[TileType, ZeroReason]
 ) -> bytes:
-    """34牌種ごとの、ロンされ得る待ち形1〜5のbit（`possible_shapes`。形1が最下位）。"""
+    """34牌種ごとの、ロンされ得る待ち形1〜5のbit（`possible_shapes`。形1が最下位）。
+
+    確実にロンされない牌（`zeros`）は全て0にする。学習では除く牌なので予測値に意味が
+    なく、残すと待ちの数の見込み（`network.log_wait_total`）を通じて他の牌を動かす。
+    """
     counts = derive_remaining_tile_inventory(policy_input).remaining_tile_counts
     has_melds = bool(policy_input.players[int(opponent)].melds)
     return bytes(
-        sum(
+        0
+        if tile_type in zeros
+        else sum(
             allowed << bit
             for bit, allowed in enumerate(
                 possible_shapes(tile_type, counts, has_melds=has_melds, zeros=zeros)
@@ -237,8 +243,9 @@ def closing_flags(policy_input: PolicyInput, opponent: Seat) -> dict[str, bool]:
     南4局と、西入後の全ての局をオーラスとする。
 
     西入後は例が少なく、点数の条件で手の作り方が変わる点は南4局と同じなので分けない。
-    `cheap_win`は1,000点（本場・供託を足す）の和了でトップ、`within_mangan`は8,000点の
-    和了までならトップになること。誰から和了るかによる差は数えない。
+    `cheap_win`は1,000点、`within_mangan`は8,000点を相手だけに足して（本場・供託を
+    含む）、他の3人の最高点を超えること。目安であり、次は数えない: トップからの和了で
+    相手の点が減る分、親の満貫が12,000点であること、同点の時の席順。
     """
     state = policy_input.round
     scores = [player.score for player in policy_input.players]

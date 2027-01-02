@@ -520,6 +520,26 @@ class CalibrationTests(TorchTestCase):
         same = network.shift_shapes(log, plain, total.unsqueeze(1))
         self.assertTrue(torch.allclose(same.exp(), log.exp()))
 
+    def test_an_excluded_tile_never_moves_the_others(self) -> None:
+        # 確実にロンされない牌の内部の予測だけを変える。
+        net = network.DealInNetwork(())
+        net.calibrated = True
+        net.shape_calibration[:, 6:] = torch.tensor([-1.0, 0.5])
+        rows = self.rows(1).rows[:8]
+        possible = training.column(rows, "possible").clone()
+        possible[:, 3] = 0
+        possible[:, 4] = 31
+        hidden = net.embed(training.column(rows, "features"))
+        before = net.shape_log_probabilities(hidden, possible)
+        with torch.no_grad():
+            net.shapes.bias.view(34, -1)[3, 1:] += 5.0
+        after = net.shape_log_probabilities(hidden, possible)
+        self.assertTrue(torch.equal(before, after))
+        with torch.no_grad():
+            net.shapes.bias.view(34, -1)[4, 1:] += 5.0
+        moved = net.shape_log_probabilities(hidden, possible)
+        self.assertFalse(torch.equal(before[:, 5:], moved[:, 5:]))
+
 
 class ScoringTests(TorchTestCase):
     def test_statistics_match_a_direct_count(self) -> None:

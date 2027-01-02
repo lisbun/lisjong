@@ -198,6 +198,19 @@ class EncodeTests(unittest.TestCase):
         self.assertEqual(masks[index("N")], 0b11000)
         self.assertEqual(masks[index("1m")], 0b11010)
 
+    def test_a_certain_zero_tile_has_no_shape(self) -> None:
+        public = last(self.EVENTS).policy_input
+        free = shape_masks(public, Seat.SEAT_1, {})
+        zeros = {
+            TILE_TYPES[index("N")]: ZeroReason.OWN_DISCARD,
+            TILE_TYPES[index("5p")]: ZeroReason.PASSED_AFTER_RIICHI,
+        }
+        masks = shape_masks(public, Seat.SEAT_1, zeros)
+        for name in ("N", "5p"):
+            self.assertNotEqual(free[index(name)], 0)
+            self.assertEqual(masks[index(name)], 0)
+        self.assertEqual(masks[index("1m")], free[index("1m")])
+
 
 class DiscardableTests(unittest.TestCase):
     def test_every_hand_tile_after_a_draw(self) -> None:
