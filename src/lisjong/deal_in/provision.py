@@ -20,15 +20,17 @@ from lisjong.policy_contract.policy_input import PolicyInput
 from lisjong.policy_contract.seat import Seat
 
 ADOPTED_MODEL = (
-    "deal-in:e0d8a86bf1b97d166ddea7d13b2061aad9bb22fab3c4084d948e58737e4b705b"
+    "deal-in:bb38b998b77737d9f82a3e277ece6d7298d4385ee7bcf7b36f9c5a155df23ec2"
 )
-"""2026-12-26の4,000対局で判定したモデル（lisbun/lisjong#421）。"""
-NOT_PROVIDED_CELLS = frozenset({("open3", "01-06")})
+"""2026-12-27の4,000対局で判定したモデル（lisbun/lisjong#421）。"""
+NOT_PROVIDED_CELLS = frozenset({("open3", "13-")})
 """放銃率と期待失点が基準に届かなかった区分（層、巡目）。"""
 NO_BREAKDOWN_CELLS = NOT_PROVIDED_CELLS | {
     ("open1", "01-06"),
     ("open2", "07-12"),
-    ("open3", "13-"),
+    ("open2", "13-"),
+    ("open3", "01-06"),
+    ("open3", "07-12"),
 }
 """待ち形別・点数帯別の内訳が基準に届かなかった区分。"""
 

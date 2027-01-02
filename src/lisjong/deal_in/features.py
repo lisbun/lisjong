@@ -22,8 +22,9 @@ from lisjong.policy_contract.policy_input import PolicyInput
 from lisjong.policy_contract.riichi import RiichiState
 from lisjong.policy_contract.seat import Seat
 from lisjong.policy_contract.tile import Tile, TileCategory, TileType
+from lisjong.policy_contract.wind import Wind
 
-FEATURE_DEFINITION = "deal-in-public-features-v1"
+FEATURE_DEFINITION = "deal-in-public-features-v2"
 
 TILE_TYPES = tuple(
     TileType(category, rank)
@@ -61,7 +62,18 @@ _RED_CHANNELS = ("own", "unseen", "target_river", "target_meld")
 _SCALARS = (
     ("turn", 18),
     ("remaining_draws", 70),
-    *((f"round_wind_{i}", 1) for i in range(4)),
+    ("after_east", 1),
+    *(
+        (f"{stage}{part}", 1)
+        for stage in ("south3", "all_last")
+        for part in (
+            "",
+            "_target_top",
+            "_target_cheap_win",
+            "_target_within_mangan",
+            "_target_dealer",
+        )
+    ),
     *((f"target_wind_{i}", 1) for i in range(4)),
     *((f"self_wind_{i}", 1) for i in range(4)),
     *((f"target_position_{i}", 1) for i in range(1, 4)),
@@ -174,11 +186,17 @@ def discardable_tiles(policy_input: PolicyInput) -> frozenset[Tile]:
 def shape_masks(
     policy_input: PolicyInput, opponent: Seat, zeros: Mapping[TileType, ZeroReason]
 ) -> bytes:
-    """34牌種ごとの、ロンされ得る待ち形1〜5のbit（`possible_shapes`。形1が最下位）。"""
+    """34牌種ごとの、ロンされ得る待ち形1〜5のbit（`possible_shapes`。形1が最下位）。
+
+    確実にロンされない牌（`zeros`）は全て0にする。学習では除く牌なので予測値に意味が
+    なく、残すと待ちの数の見込み（`network.log_wait_total`）を通じて他の牌を動かす。
+    """
     counts = derive_remaining_tile_inventory(policy_input).remaining_tile_counts
     has_melds = bool(policy_input.players[int(opponent)].melds)
     return bytes(
-        sum(
+        0
+        if tile_type in zeros
+        else sum(
             allowed << bit
             for bit, allowed in enumerate(
                 possible_shapes(tile_type, counts, has_melds=has_melds, zeros=zeros)
@@ -217,6 +235,41 @@ def tile_classes(
         else:
             result.append(2 * (min(rank, 10 - rank) - 1) + suji)
     return bytes(result)
+
+
+def closing_flags(policy_input: PolicyInput, opponent: Seat) -> dict[str, bool]:
+    """相手から見た、ラス前（南3局）とオーラスの条件。
+
+    南4局と、西入後の全ての局をオーラスとする。
+
+    西入後は例が少なく、点数の条件で手の作り方が変わる点は南4局と同じなので分けない。
+    `cheap_win`は1,000点、`within_mangan`は8,000点を相手だけに足して（本場・供託を
+    含む）、他の3人の最高点を超えること。目安であり、次は数えない: トップからの和了で
+    相手の点が減る分、親の満貫が12,000点であること、同点の時の席順。
+    """
+    state = policy_input.round
+    scores = [player.score for player in policy_input.players]
+    own = scores.pop(int(opponent))
+    last = state.round_wind in (Wind.WEST, Wind.NORTH) or (
+        state.round_wind is Wind.SOUTH and state.hand_number == 4
+    )
+    extra = 1000 * state.riichi_sticks + 300 * state.honba
+    best = max(scores)
+    top = own > best
+    cheap = not top and own + 1000 + extra > best
+    parts = {
+        "": True,
+        "_target_top": top,
+        "_target_cheap_win": cheap,
+        "_target_within_mangan": (not top and not cheap and own + 8000 + extra > best),
+        "_target_dealer": opponent == state.dealer_seat,
+    }
+    south3 = state.round_wind is Wind.SOUTH and state.hand_number == 3
+    return {
+        f"{stage}{name}": here and value
+        for stage, here in (("south3", south3), ("all_last", last))
+        for name, value in parts.items()
+    }
 
 
 def _dora_type(indicator: TileType) -> TileType:
@@ -308,7 +361,9 @@ def encode(
     dealer = round_state.dealer_seat
     put("turn", len(players[own_seat].discards) + 1)
     put("remaining_draws", remaining_draws(policy_input))
-    put(f"round_wind_{wind_index(round_state.round_wind)}", 1)
+    put("after_east", round_state.round_wind is not Wind.EAST)
+    for name, value in closing_flags(policy_input, opponent).items():
+        put(name, value)
     put(f"target_wind_{wind_index(wind_for_seat(opponent, dealer))}", 1)
     put(f"self_wind_{wind_index(wind_for_seat(policy_input.self_seat, dealer))}", 1)
     put(f"target_position_{(target - own_seat) % 4}", 1)
@@ -335,6 +390,7 @@ __all__ = [
     "TILE_TYPES",
     "TURN_BANDS",
     "after_call",
+    "closing_flags",
     "discardable_tiles",
     "encode",
     "layer_index",

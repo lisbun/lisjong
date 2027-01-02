@@ -11,7 +11,12 @@ import torch
 from torch import Tensor
 
 from lisjong.deal_in.estimate import BAND_COUNT, DealInShape
-from lisjong.deal_in.network import CELL_COUNT, DealInNetwork, shift_shapes
+from lisjong.deal_in.network import (
+    CELL_COUNT,
+    DealInNetwork,
+    log_wait_total,
+    shift_shapes,
+)
 from lisjong.deal_in.scoring import iterate_rows
 from lisjong.deal_in.training import RowSet, column
 
@@ -54,13 +59,14 @@ def _collect(
     """区分ごとの、聴牌（行）・待ち形（切れる牌）・点数帯（ロンできる牌）の材料。"""
     generator = torch.Generator().manual_seed(1)
     tenpai, shapes, bands = (
-        [([], [], [], [])[:size] for _ in range(CELL_COUNT)] for size in (2, 4, 2)
+        [([], [], [], [], [])[:size] for _ in range(CELL_COUNT)] for size in (2, 5, 2)
     )
     for index, batch in iterate_rows(rows):
         hidden = network.embed(column(batch, "features"))
         cell = network.cells(hidden)
         logit = network.tenpai_logits(hidden)
         log = network.shape_log_probabilities(hidden, column(batch, "possible"))
+        wait_total = log_wait_total(log.double())
         used = column(batch, "discardable").bool()
         label = column(batch, "label")
         position, rons = rows.rons_of(index)
@@ -82,7 +88,7 @@ def _collect(
             in_band = band_cell == number
             for store, values in (
                 (tenpai, (logit[mine], column(batch, "tenpai")[mine])),
-                (shapes, (log[tiles], logit[owner], answer, weight)),
+                (shapes, (log[tiles], logit[owner], wait_total[owner], answer, weight)),
                 (bands, (band[in_band], band_truth[in_band])),
             ):
                 for part, value in zip(store[number], values, strict=True):
@@ -99,7 +105,9 @@ def calibrate(network: DealInNetwork, rows: RowSet) -> DealInNetwork:
     for cell in range(CELL_COUNT):
         if not shapes[cell][0]:
             continue
-        log, logit, answer, weight = (torch.cat(part) for part in shapes[cell])
+        log, logit, wait_total, answer, weight = (
+            torch.cat(part) for part in shapes[cell]
+        )
         shapes[cell] = []
         log, logit, weight = log.double(), logit.double(), weight.double()
         hit = answer > 0
@@ -123,13 +131,14 @@ def calibrate(network: DealInNetwork, rows: RowSet) -> DealInNetwork:
         def shape_loss(
             v: Tensor,
             log=log,
+            wait_total=wait_total,
             waiting=waiting,
             answer=answer,
             hit=hit,
             weight=weight,
             start=start,
         ) -> Tensor:
-            joint = shift_shapes(log, v) + waiting.unsqueeze(1)
+            joint = shift_shapes(log, v, wait_total) + waiting.unsqueeze(1)
             total = joint[:, 1:].exp().sum(1).clamp(max=1 - 1e-9)
             miss = (-total[~hit]).log1p() * weight[~hit]
             right = joint[hit].gather(1, answer[hit].unsqueeze(1))

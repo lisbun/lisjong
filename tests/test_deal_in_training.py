@@ -3,6 +3,7 @@
 import gzip
 import importlib.util
 import json
+import math
 import random
 import subprocess
 import sys
@@ -495,10 +496,49 @@ class CalibrationTests(TorchTestCase):
 
     def test_impossible_shapes_stay_impossible(self) -> None:
         log = torch.tensor([[0.0, 1.0, -torch.inf, 0.5, 0.2, -torch.inf]])
-        values = torch.tensor([[1.0, 9.0, -1.0, 0.0, 9.0, 0.7]])
-        result = network.shift_shapes(log.log_softmax(-1), values).exp()
+        values = torch.tensor([[1.0, 9.0, -1.0, 0.0, 9.0, 0.7, 0.3, -0.2]])
+        total = torch.tensor([0.5])
+        result = network.shift_shapes(log.log_softmax(-1), values, total).exp()
         self.assertEqual(result[0, [2, 5]].tolist(), [0.0, 0.0])
         self.assertAlmostEqual(float(result.sum()), 1.0, places=6)
+
+    def test_many_expected_waits_lower_every_tile(self) -> None:
+        # 34種のうち2種と20種が、どれも1割ずつロンされそうな時。
+        log = torch.full((2, 34, 6), -torch.inf)
+        log[..., 0] = 0.0
+        for row, count in enumerate((2, 20)):
+            log[row, :count, 0] = math.log(0.9)
+            log[row, :count, 1] = math.log(0.1)
+        total = network.log_wait_total(log)
+        self.assertAlmostEqual(float(total[0].exp()), 0.2, places=5)
+        self.assertAlmostEqual(float(total[1].exp()), 2.0, places=5)
+        values = torch.tensor([0.0] * 5 + [1.0, -1.0, 0.0])
+        rate = network.shift_shapes(log, values, total.unsqueeze(1))[..., 1].exp()
+        self.assertGreater(float(rate[0, 0]), 0.1)
+        self.assertLess(float(rate[1, 0]), 0.1)
+        plain = torch.tensor([0.0] * 5 + [1.0, 0.0, 0.0])
+        same = network.shift_shapes(log, plain, total.unsqueeze(1))
+        self.assertTrue(torch.allclose(same.exp(), log.exp()))
+
+    def test_an_excluded_tile_never_moves_the_others(self) -> None:
+        # 確実にロンされない牌の内部の予測だけを変える。
+        net = network.DealInNetwork(())
+        net.calibrated = True
+        net.shape_calibration[:, 6:] = torch.tensor([-1.0, 0.5])
+        rows = self.rows(1).rows[:8]
+        possible = training.column(rows, "possible").clone()
+        possible[:, 3] = 0
+        possible[:, 4] = 31
+        hidden = net.embed(training.column(rows, "features"))
+        before = net.shape_log_probabilities(hidden, possible)
+        with torch.no_grad():
+            net.shapes.bias.view(34, -1)[3, 1:] += 5.0
+        after = net.shape_log_probabilities(hidden, possible)
+        self.assertTrue(torch.equal(before, after))
+        with torch.no_grad():
+            net.shapes.bias.view(34, -1)[4, 1:] += 5.0
+        moved = net.shape_log_probabilities(hidden, possible)
+        self.assertFalse(torch.equal(before[:, 5:], moved[:, 5:]))
 
 
 class ScoringTests(TorchTestCase):
@@ -684,9 +724,9 @@ class ExperimentTests(TorchTestCase):
             self.assertEqual(rows_tool.row_rules("CAL")["skip"], 1_001)
 
     def test_formal_rows_need_the_list_of_used_games(self) -> None:
-        path = self.folder / "2026-12-26.zip"
+        path = self.folder / "2026-12-27.zip"
         with zipfile.ZipFile(path, "w") as archive:
-            index = {"date": "2026-12-26", "games": []}
+            index = {"date": "2026-12-27", "games": []}
             archive.writestr("games.json", json.dumps(index))
         out = ["--out", str(self.folder / "final")]
         with self.assertRaisesRegex(SystemExit, "--exclude is required"):
@@ -903,7 +943,7 @@ class ExperimentTests(TorchTestCase):
             rows_tool.GAMES,
             {"TRAIN": 16_000, "SELECT": 1_000, "CAL": 4_000, "FINAL": 4_000},
         )
-        self.assertEqual(rows_tool.DAYS["FINAL"], ("2026-12-26",))
+        self.assertEqual(rows_tool.DAYS["FINAL"], ("2026-12-27",))
 
 
 if __name__ == "__main__":
