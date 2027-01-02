@@ -6,6 +6,9 @@ fit      開発用の行で、合わせ方の係数を決めて固定する
 judge    固定した係数を、判定用の行で1回だけ採点する
 ```
 
+時間のほとんどはMiaiの計算なので、答えから使う値だけを`--answers`のfolderに残す。放銃率の版が
+変わった時は、同じfolderを渡せばMiaiを動かさずに行を作り直せる。
+
 Miai（Miai Mahjong by nanomena、B v2613）は別のprocessとして動かし、その出力から作った物は
 Miaiの派生として扱う。`lisjong`の放銃率モデルは呼び出すだけで、学習や補正にMiaiの出力を
 使わない。Miaiに渡すのは、判断する席から見える記録だけ。相手の実手牌は正解にだけ使う。
@@ -216,6 +219,36 @@ def discard_policy(answer: dict) -> tuple[dict[int, float], int | None]:
     return policy, chosen
 
 
+def used_values(answer: dict) -> tuple:
+    """(危険度の表, 牌種ごとの打牌の確率, 選ぶ牌種)。"""
+    return danger_table(answer), *discard_policy(answer)
+
+
+def stored_answers(folder: Path, root: Path, game: str, raw: bytes, seat: int, events):
+    """保存した答え。なければMiaiに聞いて保存する。記録・席・Miaiの版が違えば止める。"""
+    key = {
+        "log_sha256": hashlib.sha256(raw).hexdigest(),
+        "seat": seat,
+        "bot": MIAI_BOT,
+        "files": MIAI_FILES,
+    }
+    path = folder / f"{game}.json.gz"
+    if not path.exists():
+        answers = ask_miai(root, events, seat)
+        values = {i: used_values(a) for i, a in answers.items() if a.get("top_k")}
+        # 途中で止まった書きかけを、次の実行で使わないようにする。
+        partial = path.with_suffix(".part")
+        partial.write_bytes(gzip.compress(json.dumps([key, values]).encode(), mtime=0))
+        partial.replace(path)
+    found, values = json.loads(gzip.decompress(path.read_bytes()))
+    if found != key:
+        raise ValueError("the stored answers are for another log, seat or version")
+    return {
+        int(index): (danger, {int(t): p for t, p in policy.items()}, chosen)
+        for index, (danger, policy, chosen) in values.items()
+    }
+
+
 # ---- 行 ----
 
 
@@ -230,8 +263,11 @@ def _rons_after(events: list[dict], index: int) -> set[int]:
     return seats
 
 
-def game_rows(events: list[dict], seat: int, model, answers: dict[int, dict]):
-    """1対局・1席の行と件数。自分の立直後のツモ切りは、選べないので除く。"""
+def game_rows(events: list[dict], seat: int, model, answers: dict[int, tuple]):
+    """1対局・1席の行と件数。自分の立直後のツモ切りは、選べないので除く。
+
+    `answers`は記録番号ごとの`used_values`。
+    """
     values = array.array("f")
     counts: Counter[str] = Counter()
     decisions = 0
@@ -247,9 +283,7 @@ def game_rows(events: list[dict], seat: int, model, answers: dict[int, dict]):
             raise ValueError("the answer is not for this discard")
         if between & {"ankan", "kakan"}:
             raise ValueError("a kan must be followed by another draw")
-        answer = answers[opened]
-        danger = danger_table(answer)
-        policy, chosen = discard_policy(answer)
+        danger, policy, chosen = answers[opened]
         ronned = _rons_after(events, discard.event_index)
         playable = sorted(discardable_tiles(public), key=DEAL_IN_TILES.index)
         # 同じ牌種は1つと数える。通常の5を切れるなら通常の5、赤5だけなら赤5。
@@ -354,7 +388,7 @@ def observer_seat(game: str) -> int:
 def _one_game(task):
     from lisjong.records.mjai_events import MjaiReplayError
 
-    game, raw, miai = task
+    game, raw, miai, folder = task
     started = time.monotonic()
     lines = gzip.decompress(raw).decode().splitlines()
     events = [json.loads(line) for line in lines if line.strip()]
@@ -364,7 +398,7 @@ def _one_game(task):
             pass
     except MjaiReplayError as error:
         return error.reason.value
-    answers = ask_miai(Path(miai), events, seat)
+    answers = stored_answers(Path(folder), Path(miai), game, raw, seat, events)
     asked = time.monotonic()
     rows, counts = game_rows(events, seat, _MODEL, answers)
     counts["miai_seconds"] = round(asked - started, 2)
@@ -411,9 +445,15 @@ def collect(options) -> None:
             options.count,
         )
     ]
+    options.answers.mkdir(exist_ok=True)
     options.out.mkdir()
     tasks = (
-        (game, archives[day].read(f"logs/{game}.jsonl.gz"), str(options.miai))
+        (
+            game,
+            archives[day].read(f"logs/{game}.jsonl.gz"),
+            str(options.miai),
+            str(options.answers),
+        )
         for day, game in picked
     )
     entries, failures = [], Counter()
@@ -460,6 +500,7 @@ FIXED = ("miai", "deal_in_model", "sources", "collect_tool_sha256")
 """係数を決めた行と判定する行で、同じでなければならない版。"""
 METHODS = ("miai", "lisjong", "blend")
 """どれも係数を開発用の行で決める。1つだけの方も、定義の違いによる高さのずれを直して比べる。"""
+FOLDS = 5
 RIDGE = 1.0
 """件数の少ない区分で係数が暴れないための、弱い引き戻し（元の予測そのままへ）。"""
 
@@ -547,7 +588,21 @@ def _loss(p, y):
     return -(y * p.log() + (1 - y) * (-p).log1p())
 
 
-def score(rows, games, game_count: int, coefficients, *, samples=2000, seed=155_001):
+def cross_predictions(rows, games, used) -> dict:
+    """対局を5組に分け、その組を使わずに決めた係数で予測する。開発用データでの見込みに使う。"""
+    import torch
+
+    result = {m: torch.full_like(rows["ron"], math.nan) for m in METHODS}
+    for fold in range(FOLDS):
+        held = games % FOLDS == fold
+        part = {name: values[held] for name, values in rows.items()}
+        coefficients = fit_coefficients(rows, used & ~held)
+        for method in METHODS:
+            result[method][held] = predictions(part, coefficients, method)
+    return result
+
+
+def score(rows, games, game_count: int, predicted, *, samples=2000, seed=155_001):
     """区分×対局の損失の合計から、相対差と区間を出す。再抽出の単位は対局。"""
     import torch
 
@@ -555,7 +610,7 @@ def score(rows, games, game_count: int, coefficients, *, samples=2000, seed=155_
     names = {
         "raw_miai": rows["miai"],
         "raw_lisjong": rows["lisjong"],
-        **{m: predictions(rows, coefficients, m) for m in METHODS},
+        **predicted,
     }
     key = games * len(CELLS) + rows["cell"].long()
 
@@ -659,14 +714,11 @@ def fit(options) -> None:
     if index["use"] != "FIT":
         raise SystemExit("STOP: the coefficients use only FIT rows")
     main = rows["kind"] == MAIN
-    # 参考: 前半で決めて後半で採点する。係数は全部の行で決め直して固定する。
-    half = len(index["games"]) // 2
+    # 見込みは交差検証で出す。固定する係数は、全部の行で決め直す。
     trial = score(
-        {n: v[games >= half] for n, v in rows.items()},
-        games[games >= half] - half,
-        len(index["games"]) - half,
-        fit_coefficients(rows, main & (games < half)),
+        rows, games, len(index["games"]), cross_predictions(rows, games, main)
     )
+    trial["verdict"] = {group: verdict(trial, group) for group in GROUPS}
     frozen = {
         "schema": "miai-deal-in-blend-v1",
         "derived_from": "Miai Mahjong by nanomena",
@@ -681,7 +733,11 @@ def fit(options) -> None:
         "trial": trial,
     }
     write_json(options.out, frozen)
-    print(json.dumps({"freeze_sha256": sha256(options.out)}))
+    print(
+        json.dumps(
+            {"freeze_sha256": sha256(options.out), "verdict": trial["verdict"]},
+        )
+    )
 
 
 def judge(options) -> None:
@@ -701,7 +757,8 @@ def judge(options) -> None:
     # 印は、採点の前に、係数のfileの隣へ付ける。2回目は止まる。
     with options.freeze.with_suffix(".judged").open("x", encoding="utf-8") as mark:
         mark.write(index["rows_sha256"])
-    scored = score(rows, games, len(index["games"]), frozen["coefficients"])
+    predicted = {m: predictions(rows, frozen["coefficients"], m) for m in METHODS}
+    scored = score(rows, games, len(index["games"]), predicted)
     scored["verdict"] = {group: verdict(scored, group) for group in GROUPS}
     write_json(options.out, scored)
     print(json.dumps(scored["verdict"]))
@@ -718,7 +775,7 @@ def main(arguments: list[str] | None = None) -> int:
             sub.add_argument(f"--{path}", type=Path, required=True)
         return sub
 
-    sub = command("collect", collect, "miai", "model", "exclude", "out")
+    sub = command("collect", collect, "miai", "model", "exclude", "answers", "out")
     sub.add_argument("--use", choices=tuple(DAYS), required=True)
     sub.add_argument("--count", type=int, required=True)
     sub.add_argument("--workers", type=int, default=8)

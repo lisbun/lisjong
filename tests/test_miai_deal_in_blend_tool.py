@@ -112,7 +112,8 @@ def fake_model():
 
 def built_rows(events: list[dict]) -> tuple[list[dict], dict]:
     own = [i for i, e in enumerate(events) if e["type"] == "tsumo" and e["actor"] == 0]
-    data, counts = tool.game_rows(events, 0, fake_model(), {i: answer() for i in own})
+    answers = {i: tool.used_values(answer()) for i in own}
+    data, counts = tool.game_rows(events, 0, fake_model(), answers)
     values = array.array("f", data)
     rows = [
         dict(zip(tool.COLUMNS, values[i : i + WIDTH], strict=True))
@@ -187,6 +188,29 @@ class RowTests(unittest.TestCase):
         events = [dahai(0, "1m"), {**hora, "actor": 1}, {**hora, "actor": 2}]
         self.assertEqual(tool._rons_after(events, 0), {1, 2})
         self.assertEqual(tool._rons_after([dahai(0, "1m"), tsumo(1, "2m")], 0), set())
+
+
+class StoredAnswerTests(unittest.TestCase):
+    def test_miai_is_asked_once_and_other_logs_are_refused(self) -> None:
+        events = sample_events()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(tool, "ask_miai", return_value={9: answer()}) as ask,
+        ):
+
+            def stored(raw: bytes, seat: int = 0):
+                root = Path(folder)
+                return tool.stored_answers(root, root, "game", raw, seat, events)
+
+            first = stored(b"log")
+            self.assertEqual(stored(b"log"), first)
+            self.assertEqual(ask.call_count, 1)
+            danger, policy, chosen = first[9]
+            self.assertEqual(danger, tool.danger_table(answer()))
+            self.assertEqual((policy, chosen), tool.discard_policy(answer()))
+            for raw, seat in ((b"other", 0), (b"log", 1)):
+                with self.assertRaisesRegex(ValueError, "another log"):
+                    stored(raw, seat)
 
 
 class VerdictTests(unittest.TestCase):
@@ -270,6 +294,7 @@ class BlendTests(unittest.TestCase):
                 self.assertAlmostEqual(miai, 0.5, delta=0.15)
                 self.assertAlmostEqual(own, 0.5, delta=0.15)
             self.assertIsNone(frozen["coefficients"]["blend"][1])
+            self.assertEqual(set(frozen["trial"]["verdict"].values()), {"advance"})
             digest = hashlib.sha256(freeze.read_bytes()).hexdigest()
             command = ("judge", "--freeze", freeze, "--freeze-sha256", digest)
             with self.assertRaises(SystemExit):
